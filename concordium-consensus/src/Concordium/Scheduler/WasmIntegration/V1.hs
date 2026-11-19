@@ -297,7 +297,7 @@ foreign import ccall "call_receive_v1"
         -- | In case the state was changed by the call this value will be set to 1.
         --  This is needed to support legacy (incorrect) behaviour for protocols 4-5.
         Ptr Word8 ->
-        -- | In case the call interupts, this is set to the memory retained by the exeuction runtime/frame.
+        -- | In case the call interrupts, this is set to the memory retained by the execution runtime/frame.
         Ptr CSize ->
         -- | Non-zero to enable support of chain queries.
         Word8 ->
@@ -336,8 +336,8 @@ foreign import ccall "resume_receive_v1"
         Ptr (Ptr ReturnValue) ->
         -- | Length of the output byte array, if non-null.
         Ptr CSize ->
-        -- | In case the call interupts, this is set to the memory retained by the exeuction runtime/frame.
-        Ptr CSize ->            
+        -- | In case the call interrupts, this is set to the memory retained by the execution runtime/frame.
+        Ptr CSize ->
         -- | New state, logs, and actions, if applicable, or null, signalling out-of-energy.
         IO (Ptr Word8)
 
@@ -496,7 +496,7 @@ data ReceiveResultData
         { rrdCurrentState :: !StateV1.MutableState,
           rrdStateChanged :: !Bool,
           -- | Memory in bytes retained by smart contract execution.
-          rddRetainedMemory :: CSize,
+          rrdRetainedMemory :: !CSize,
           rrdMethod :: !InvokeMethod,
           rrdLogs :: ![ContractEvent],
           rrdInterruptedConfig :: !ReceiveInterruptedState
@@ -666,14 +666,14 @@ processReceiveResult fixRollbacks callbacks initialState stateWrittenTo retained
                             if stateWrittenTo
                                 then do
                                     let rrdStateChanged = True
-                                    return (Just (Right ReceiveInterrupt{rrdCurrentState = newState, rddRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
+                                    return (Just (Right ReceiveInterrupt{rrdCurrentState = newState, rrdRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
                                 else -- in the implementation in protocol <= P5 we did not correctly record the state
                                 -- after the initial call_receive. Instead we reset it to the initial state, before
                                 -- `make_fresh_generation` was called (see ffi.rs mentioned in the module header).
                                 -- We need to keep this old behaviour for backwards compatibility.
                                     let rrdCurrentState = if fixRollbacks then newState else initialState
                                         rrdStateChanged = False
-                                    in  return (Just (Right ReceiveInterrupt{rddRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
+                                    in  return (Just (Right ReceiveInterrupt{rrdRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
             3 ->
                 -- done
                 let parser = do
