@@ -28,7 +28,7 @@ find /build/concordium-consensus/.stack-work -type f -name "*_p.a" -exec cp {} /
 LOCAL_INSTALL_ROOT=$(stack --stack-yaml /build/concordium-consensus/stack.static.yaml path --profile --local-install-root)
 cp "$LOCAL_INSTALL_ROOT"/bin/{generate-update-keys,genesis,database-exporter} /binaries/bin/
 cp /build/concordium-base/rust-src/target/release/*.so /binaries/lib/
-cp /build/concordium-base/smart-contracts/wasm-chain-integration/target/release/*.so /binaries/lib/
+cp /build/concordium-base/smart-contracts/target/release/*.so /binaries/lib/
 
 #############################################################################################################################
 ## Copy dependencies
@@ -68,7 +68,7 @@ find /target /binaries -type f -exec strip --strip-debug {} \;
     ar rcs libRcrypto.a *.o
     rm *.o
 
-    cp /build/concordium-base/smart-contracts/wasm-chain-integration/target/release/libconcordium_smart_contract_engine.a /target/rust/libconcordium_smart_contract_engine.a
+    cp /build/concordium-base/smart-contracts/target/release/libconcordium_smart_contract_engine.a /target/rust/libconcordium_smart_contract_engine.a
 
     ar x libconcordium_smart_contract_engine.a
 

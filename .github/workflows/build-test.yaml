@@ -184,7 +184,7 @@ jobs:
           ~/.cargo/git
           concordium-base/rust-src/target
           concordium-base/lib
-          concordium-base/smart-contracts/wasm-chain-integration/target
+          concordium-base/smart-contracts/target
           concordium-base/smart-contracts/lib
           concordium-node/target
           collector/target

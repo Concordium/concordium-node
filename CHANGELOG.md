@@ -5,7 +5,7 @@
 - Implemented a limit of 1GB for the WASM linear memory retained by nested smart contract calls during
   a single transaction.
 - The V1 contract host call `state_entry_resize` has been reimplemented such that its work does not depend
-  on the current entry size, but only the new size. This correponds with the costs charged for the call.
+  on the current entry size, but only the new size. This corresponds with the costs charged for the call.
 
 ## 10.0.12
 

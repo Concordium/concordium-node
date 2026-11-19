@@ -1193,7 +1193,7 @@ allowedInterruptedCallsResources spv InterruptedCallsResources{..} =
 handleContractUpdateV1 ::
     forall r m supplemented.
     (StaticInformation m, AccountOperations m, ContractStateOperations m, ModuleQuery m, MonadProtocolVersion m) =>
-    -- | Current call depth. This call is being made in the context of this many interrupted contracts.
+    -- | Current resources retiained by interrupted calls.
     InterruptedCallsResources ->
     -- | The address that was used to send the top-level transaction.
     AccountAddress ->
@@ -1790,7 +1790,7 @@ handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender trans
 handleContractUpdateV0 ::
     forall r m supplemented.
     (StaticInformation m, AccountOperations m, ContractStateOperations m, ModuleQuery m, MonadProtocolVersion m) =>
-    -- | Current call depth.
+    -- | Current resources retiained by interrupted calls.
     InterruptedCallsResources ->
     -- | The address that was used to send the top-level transaction.
     AccountAddress ->
@@ -1900,7 +1900,7 @@ traversalStepCost = 10
 
 foldEvents ::
     (StaticInformation m, AccountOperations m, ContractStateOperations m, ModuleQuery m, MonadProtocolVersion m) =>
-    -- | Current call depth.
+    -- | Current resources retiained by interrupted calls.
     InterruptedCallsResources ->
     -- | Address that was used in the top-level transaction.
     AccountAddress ->
