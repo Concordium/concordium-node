@@ -297,6 +297,8 @@ foreign import ccall "call_receive_v1"
         -- | In case the state was changed by the call this value will be set to 1.
         --  This is needed to support legacy (incorrect) behaviour for protocols 4-5.
         Ptr Word8 ->
+        -- | In case the call interupts, this is set to the memory retained by the exeuction runtime/frame.
+        Ptr CSize ->
         -- | Non-zero to enable support of chain queries.
         Word8 ->
         -- | Non-zero to enable support for account keys query and signature checks.
@@ -334,6 +336,8 @@ foreign import ccall "resume_receive_v1"
         Ptr (Ptr ReturnValue) ->
         -- | Length of the output byte array, if non-null.
         Ptr CSize ->
+        -- | In case the call interupts, this is set to the memory retained by the exeuction runtime/frame.
+        Ptr CSize ->            
         -- | New state, logs, and actions, if applicable, or null, signalling out-of-energy.
         IO (Ptr Word8)
 
@@ -491,6 +495,8 @@ data ReceiveResultData
       ReceiveInterrupt
         { rrdCurrentState :: !StateV1.MutableState,
           rrdStateChanged :: !Bool,
+          -- | Memory in bytes retained by smart contract execution.
+          rddRetainedMemory :: CSize,
           rrdMethod :: !InvokeMethod,
           rrdLogs :: ![ContractEvent],
           rrdInterruptedConfig :: !ReceiveInterruptedState
@@ -610,6 +616,8 @@ processReceiveResult ::
     StateV1.MutableState ->
     -- | Whether the state was written to.
     Bool ->
+    -- | Size in bytes of the memory retained by the smart contract in case of interrupt.
+    CSize ->
     -- | Serialized output.
     BS.ByteString ->
     -- | Location where the pointer to the return value is (potentially) stored.
@@ -621,7 +629,7 @@ processReceiveResult ::
     --  execution ran out of energy.
     Either ReceiveInterruptedState (Ptr (Ptr ReceiveInterruptedState)) ->
     IO (Maybe (Either ContractExecutionReject ReceiveResultData, InterpreterEnergy))
-processReceiveResult fixRollbacks callbacks initialState stateWrittenTo result returnValuePtr statePtr eitherInterruptedStatePtr = case BS.uncons result of
+processReceiveResult fixRollbacks callbacks initialState stateWrittenTo retainedMemory result returnValuePtr statePtr eitherInterruptedStatePtr = case BS.uncons result of
     Nothing -> error "Internal error: Could not parse the result from the interpreter."
     Just (tag, payload) -> do
         newState <- if statePtr /= nullPtr then StateV1.newMutableState callbacks statePtr else return initialState
@@ -658,14 +666,14 @@ processReceiveResult fixRollbacks callbacks initialState stateWrittenTo result r
                             if stateWrittenTo
                                 then do
                                     let rrdStateChanged = True
-                                    return (Just (Right ReceiveInterrupt{rrdCurrentState = newState, ..}, fromIntegral remainingEnergy))
+                                    return (Just (Right ReceiveInterrupt{rrdCurrentState = newState, rddRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
                                 else -- in the implementation in protocol <= P5 we did not correctly record the state
                                 -- after the initial call_receive. Instead we reset it to the initial state, before
                                 -- `make_fresh_generation` was called (see ffi.rs mentioned in the module header).
                                 -- We need to keep this old behaviour for backwards compatibility.
                                     let rrdCurrentState = if fixRollbacks then newState else initialState
                                         rrdStateChanged = False
-                                    in  return (Just (Right ReceiveInterrupt{..}, fromIntegral remainingEnergy))
+                                    in  return (Just (Right ReceiveInterrupt{rddRetainedMemory = retainedMemory, ..}, fromIntegral remainingEnergy))
             3 ->
                 -- done
                 let parser = do
@@ -737,43 +745,47 @@ applyReceiveFun miface cm receiveCtx rName useFallback param amnt initialState R
                 StateV1.withMutableState initialState $ \curStatePtr -> alloca $ \statePtrPtr -> do
                     poke statePtrPtr curStatePtr
                     BSU.unsafeUseAsCStringLen paramBytes $ \(paramBytesPtr, paramBytesLen) ->
-                        alloca $ \outputLenPtr -> alloca $ \outputReturnValuePtrPtr -> alloca $ \outputInterruptedConfigPtrPtr -> alloca $ \stateWrittenToPtr -> do
-                            poke stateWrittenToPtr 0
-                            outPtr <-
-                                call_receive
-                                    (loadCallback callbacks)
-                                    (loadLengthCallback callbacks)
-                                    (loadRangeCallback callbacks)
-                                    (castPtr wasmArtifactPtr)
-                                    (fromIntegral wasmArtifactLen)
-                                    (castPtr initCtxBytesPtr)
-                                    (fromIntegral initCtxBytesLen)
-                                    amountWord
-                                    (castPtr nameBytesPtr)
-                                    (fromIntegral nameBytesLen)
-                                    (if useFallback then 1 else 0)
-                                    statePtrPtr
-                                    (castPtr paramBytesPtr)
-                                    (fromIntegral paramBytesLen)
-                                    (fromIntegral rcMaxParameterLen)
-                                    (if rcLimitLogsAndRvs then 1 else 0)
-                                    energy
-                                    outputReturnValuePtrPtr
-                                    outputInterruptedConfigPtrPtr
-                                    outputLenPtr
-                                    stateWrittenToPtr
-                                    (if rcSupportChainQueries then 1 else 0)
-                                    (if rcSupportAccountSignatureChecks then 1 else 0)
-                                    (if rcSupportContractInspectionQueries then 1 else 0)
-                            if outPtr == nullPtr
-                                then return (Just (Left Trap, 0)) -- this case should not happen
-                                else do
-                                    len <- peek outputLenPtr
-                                    bs <- BSU.unsafePackCStringFinalizer outPtr (fromIntegral len) (rs_free_array_len outPtr (fromIntegral len))
-                                    returnValuePtr <- peek outputReturnValuePtrPtr
-                                    statePtr <- peek statePtrPtr
-                                    stateWrittenTo <- peek stateWrittenToPtr
-                                    processReceiveResult rcFixRollbacks callbacks initialState (stateWrittenTo /= 0) bs returnValuePtr statePtr (Right outputInterruptedConfigPtrPtr)
+                        alloca $ \outputLenPtr -> alloca $ \outputReturnValuePtrPtr -> alloca $ \outputInterruptedConfigPtrPtr ->
+                            alloca $ \stateWrittenToPtr -> alloca $ \retainedMemoryPtr -> do
+                                poke stateWrittenToPtr 0
+                                poke retainedMemoryPtr 0
+                                outPtr <-
+                                    call_receive
+                                        (loadCallback callbacks)
+                                        (loadLengthCallback callbacks)
+                                        (loadRangeCallback callbacks)
+                                        (castPtr wasmArtifactPtr)
+                                        (fromIntegral wasmArtifactLen)
+                                        (castPtr initCtxBytesPtr)
+                                        (fromIntegral initCtxBytesLen)
+                                        amountWord
+                                        (castPtr nameBytesPtr)
+                                        (fromIntegral nameBytesLen)
+                                        (if useFallback then 1 else 0)
+                                        statePtrPtr
+                                        (castPtr paramBytesPtr)
+                                        (fromIntegral paramBytesLen)
+                                        (fromIntegral rcMaxParameterLen)
+                                        (if rcLimitLogsAndRvs then 1 else 0)
+                                        energy
+                                        outputReturnValuePtrPtr
+                                        outputInterruptedConfigPtrPtr
+                                        outputLenPtr
+                                        stateWrittenToPtr
+                                        retainedMemoryPtr
+                                        (if rcSupportChainQueries then 1 else 0)
+                                        (if rcSupportAccountSignatureChecks then 1 else 0)
+                                        (if rcSupportContractInspectionQueries then 1 else 0)
+                                if outPtr == nullPtr
+                                    then return (Just (Left Trap, 0)) -- this case should not happen
+                                    else do
+                                        len <- peek outputLenPtr
+                                        bs <- BSU.unsafePackCStringFinalizer outPtr (fromIntegral len) (rs_free_array_len outPtr (fromIntegral len))
+                                        returnValuePtr <- peek outputReturnValuePtrPtr
+                                        statePtr <- peek statePtrPtr
+                                        stateWrittenTo <- peek stateWrittenToPtr
+                                        retainedMemory <- peek retainedMemoryPtr
+                                        processReceiveResult rcFixRollbacks callbacks initialState (stateWrittenTo /= 0) retainedMemory bs returnValuePtr statePtr (Right outputInterruptedConfigPtrPtr)
   where
     wasmArtifact = imWasmArtifactBytes miface
     initCtxBytes = encodeChainMeta cm <> encodeReceiveContext receiveCtx
@@ -805,7 +817,8 @@ resumeReceiveFun is currentState stateChanged amnt statusCode rVal remainingEner
         StateV1.withMutableState currentState $ \curStatePtr -> alloca $ \statePtrPtr -> do
             poke statePtrPtr curStatePtr
             withMaybeReturnValue rVal $ \rValPtr ->
-                alloca $ \outputLenPtr -> alloca $ \outputReturnValuePtrPtr -> do
+                alloca $ \outputLenPtr -> alloca $ \outputReturnValuePtrPtr -> alloca $ \retainedMemoryPtr -> do
+                    poke retainedMemoryPtr 0
                     outPtr <-
                         resume_receive
                             (loadCallback callbacks)
@@ -820,6 +833,7 @@ resumeReceiveFun is currentState stateChanged amnt statusCode rVal remainingEner
                             energy
                             outputReturnValuePtrPtr
                             outputLenPtr
+                            retainedMemoryPtr
                     if outPtr == nullPtr
                         then return (Just (Left Trap, 0)) -- this case should not happen
                         else do
@@ -827,7 +841,8 @@ resumeReceiveFun is currentState stateChanged amnt statusCode rVal remainingEner
                             bs <- BSU.unsafePackCStringFinalizer outPtr (fromIntegral len) (rs_free_array_len outPtr (fromIntegral len))
                             returnValuePtr <- peek outputReturnValuePtrPtr
                             statePtr <- peek statePtrPtr
-                            processReceiveResult True callbacks currentState (statePtr /= nullPtr) bs returnValuePtr statePtr (Left is)
+                            retainedMemory <- peek retainedMemoryPtr
+                            processReceiveResult True callbacks currentState (statePtr /= nullPtr) retainedMemory bs returnValuePtr statePtr (Left is)
   where
     newStateTag = if stateChanged then 1 else 0
     energy = fromIntegral remainingEnergy

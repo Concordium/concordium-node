@@ -115,6 +115,7 @@ import qualified Concordium.Wasm as GSWasm
 import Data.Either (isLeft)
 import Data.Proxy
 import Prelude hiding (exp, mod)
+import Foreign.C (CSize)
 
 -- | The result type of 'checkHeader', parametrised by the account type.
 data CheckHeaderResult' acct = CheckHeaderResult
@@ -1147,23 +1148,40 @@ checkAndGetBalanceInstanceV0 ownerAccount istance transferAmount = do
         then return (senderAddr, senderCredentials, Left (Wasm.demoteWasmVersion (Wasm.getWasmVersion @vOrigin), instanceAddress istance))
         else rejectTransaction (AmountTooLarge senderAddr transferAmount)
 
+-- | Tracks the total retained resources by interrupted V1 smart contract calls.
 data CallDepthAndRetainedMemory = CallDepthAndRetainedMemory
-    { cdrmDepth :: Word
+    { -- | Call depth of V1 smart contract calls. This is the number of interrupted calls.
+      cdrmDepth :: Word,
+      -- | Total retained memory in bytes by interrupted V1 smart contract calls.
+      cdrmRetainedMemory :: CSize
     }
 
+-- | Zero depth and retained memory.
 initialCallDepthAndMemory :: CallDepthAndRetainedMemory
-initialCallDepthAndMemory = CallDepthAndRetainedMemory{cdrmDepth = 0}
+initialCallDepthAndMemory = CallDepthAndRetainedMemory{cdrmDepth = 0, cdrmRetainedMemory = 0}
 
-incrementCallDepthAndRetainedMemory :: CallDepthAndRetainedMemory -> CallDepthAndRetainedMemory
-incrementCallDepthAndRetainedMemory (CallDepthAndRetainedMemory{..}) = CallDepthAndRetainedMemory{cdrmDepth = (cdrmDepth + 1)}
+-- | Increment the level of interrupted V1 smart contract calls.
+incrementCallDepthAndRetainedMemory :: CallDepthAndRetainedMemory -> CSize -> CallDepthAndRetainedMemory
+incrementCallDepthAndRetainedMemory (CallDepthAndRetainedMemory{..}) retainedMemory =
+    CallDepthAndRetainedMemory
+        { cdrmDepth = (cdrmDepth + 1),
+          cdrmRetainedMemory = cdrmRetainedMemory + retainedMemory
+        }
 
--- | Maximum amount of nested V1 contract calls. That is, the maximum amount of
---  execution frames that need to be kept alive at the same time.
---
---  Since each frame that is kept alive can consume up to 32MB of memory this limits
---  the worst case memory use of contract calls.
+-- | We allow call nesting depth of 384.
+maxContractCallDepth :: Word
+maxContractCallDepth = 384
+
+-- | Max allowed retained memory by interrupted V1 smart contract calls.
+maxContractRetainedMemory :: CSize
+maxContractRetainedMemory = 1024 * 1024 * 1024
+
+-- | Check if we are within the maxumum number of nested V1 contract calls and their retained memory.
+-- Nested calls are interupted calls whose execution runtime/frame must be kept alive at the same time.
 allowedContractCallDepthAndMemory :: SProtocolVersion pv -> CallDepthAndRetainedMemory -> Bool
-allowedContractCallDepthAndMemory spv depthAndMemory = demoteProtocolVersion spv <= P6 || (cdrmDepth depthAndMemory) < 384
+allowedContractCallDepthAndMemory spv CallDepthAndRetainedMemory{..} =
+    demoteProtocolVersion spv <= P6
+        || (cdrmDepth < maxContractCallDepth && cdrmRetainedMemory < maxContractRetainedMemory)
 
 -- | Handle updating a V1 contract.
 --  In contrast to most other methods in this file this one does not use the
@@ -1337,7 +1355,7 @@ handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender trans
                                                 -- in this case we essentially treat this as a top-level transaction invoking that contract.
                                                 -- That is, we execute the entire tree that is potentially generated.
                                                 let rName = Wasm.uncheckedMakeReceiveName (instanceInitName (iiParameters targetInstance)) imcName
-                                                    runSuccess = handleContractUpdateV0 (incrementCallDepthAndRetainedMemory depthAndMemory) originAddr targetInstance (checkAndGetBalanceInstanceV0 ownerAccount istance) imcAmount rName imcParam
+                                                    runSuccess = handleContractUpdateV0 (incrementCallDepthAndRetainedMemory depthAndMemory rddRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV0 ownerAccount istance) imcAmount rName imcParam
                                                 -- If execution of the contract succeeds resume.
                                                 -- Otherwise rollback the state and report that to the caller.
                                                 runInnerTransaction runSuccess >>= \case
@@ -1361,7 +1379,7 @@ handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender trans
                                                 -- to the caller.
                                                 -- Otherwise we roll back all the changes and return the return value, and the error code to the caller.
                                                 let rName = Wasm.uncheckedMakeReceiveName (instanceInitName (iiParameters targetInstance)) imcName
-                                                withRollback (handleContractUpdateV1 (incrementCallDepthAndRetainedMemory depthAndMemory) originAddr targetInstance (checkAndGetBalanceInstanceV1 ownerAccount istance) imcAmount rName imcParam) >>= \case
+                                                withRollback (handleContractUpdateV1 (incrementCallDepthAndRetainedMemory depthAndMemory rddRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV1 ownerAccount istance) imcAmount rName imcParam) >>= \case
                                                     Left cer ->
                                                         go (resumeEvent False : interruptEvent : events) =<< runInterpreter (return . WasmV1.resumeReceiveFun rrdInterruptedConfig rrdCurrentState False entryBalance (WasmV1.Error cer) (WasmV1.ccfToReturnValue cer))
                                                     Right (rVal, callEvents) -> do
