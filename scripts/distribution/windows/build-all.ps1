@@ -5,16 +5,53 @@ Write-Output "cargo version: $(cargo --version)"
 Write-Output "flatc version: $(flatc --version)"
 Write-Output "protoc version: $(protoc --version)"
 
-# Set the default rust toolchain so that consensus rust dependencies use it.
-rustup default $rustVersion-x86_64-pc-windows-gnu
+# Set the default Rust toolchain so that consensus Rust dependencies use it.
+$gnuToolchain = "$rustVersion-x86_64-pc-windows-gnu"
+rustup default $gnuToolchain
+if ($LASTEXITCODE -ne 0) { throw "Failed selecting the GNU Rust toolchain" }
 
-Write-Output "Building consensus..."
-stack build
-if ($LASTEXITCODE -ne 0) { throw "Failed building consensus" }
+# Resolve GNU dlltool before Stack puts GHC's LLVM tools first on PATH.
+# Rust uses this absolute path to generate import libraries in every workspace.
+$gnuDlltool = (
+    Get-Command dlltool -CommandType Application -ErrorAction Stop |
+        Select-Object -First 1
+).Source
+$dlltoolVersion = & $gnuDlltool --version
+$dlltoolExitCode = $LASTEXITCODE
+$dlltoolVersionText = $dlltoolVersion -join "`n"
+Write-Output "Rust import library tool: $gnuDlltool"
+Write-Output $dlltoolVersionText
+# GNU dlltool includes its invocation name, which can be an absolute path.
+if ($dlltoolExitCode -ne 0 -or $dlltoolVersionText -notmatch '^GNU\s+.*dlltool(?:\.exe)?(?:\s|$)') {
+    throw "Expected GNU dlltool at $gnuDlltool (exit code $dlltoolExitCode). Version output: $dlltoolVersionText"
+}
 
-Write-Output "Building node..."
-stack exec -- cargo build --manifest-path concordium-node\Cargo.toml --release --locked
-if ($LASTEXITCODE -ne 0) { throw "Failed building node" }
+# Encoded flags preserve arguments that contain spaces, including the tool path.
+# Keep existing environment flags in Cargo's precedence order.
+$originalEncodedRustflags = $env:CARGO_ENCODED_RUSTFLAGS
+$rustflagSeparator = [char]0x1f
+if ($null -ne $originalEncodedRustflags) {
+    $rustflags = @($originalEncodedRustflags -split $rustflagSeparator | Where-Object { $_ -ne "" })
+} else {
+    $rustflags = @($env:RUSTFLAGS -split '\s+' | Where-Object { $_ -ne "" })
+}
+
+try {
+    $env:CARGO_ENCODED_RUSTFLAGS = ($rustflags + @("-C", "dlltool=$gnuDlltool")) -join $rustflagSeparator
+
+    Write-Output "Building consensus..."
+    rustup show active-toolchain
+    stack exec -- where.exe dlltool
+    stack build
+    if ($LASTEXITCODE -ne 0) { throw "Failed building consensus" }
+
+    Write-Output "Building node..."
+    stack exec -- cargo +$gnuToolchain build --manifest-path concordium-node\Cargo.toml --release --locked
+    if ($LASTEXITCODE -ne 0) { throw "Failed building node" }
+} finally {
+    # Do not pass the GNU tool selection to the MSVC builds or the caller.
+    $env:CARGO_ENCODED_RUSTFLAGS = $originalEncodedRustflags
+}
 
 Write-Output "Building the collector..."
 cargo +$rustVersion-x86_64-pc-windows-msvc build --manifest-path collector\Cargo.toml --release --locked
