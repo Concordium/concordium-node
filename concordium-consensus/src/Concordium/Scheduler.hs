@@ -1215,8 +1215,8 @@ handleContractUpdateV1 ::
     -- | The events resulting from processing the message and all recursively processed messages. For efficiency
     --  reasons the events are in **reverse order** of the actual effects.
     LocalT r m (Either WasmV1.ContractCallFailure (WasmV1.ReturnValue, [Event' supplemented]))
-handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender transferAmount receiveName parameter = do
-    unless (allowedInterruptedCallsResources (protocolVersion @(MPV m)) depthAndMemory) $
+handleContractUpdateV1 interruptedCallsResources originAddr istance checkAndGetSender transferAmount receiveName parameter = do
+    unless (allowedInterruptedCallsResources (protocolVersion @(MPV m)) interruptedCallsResources) $
         rejectTransaction RuntimeFailure
     -- Cover administrative costs.
     tickEnergy Cost.updateContractInstanceBaseCost
@@ -1357,7 +1357,7 @@ handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender trans
                                                 -- in this case we essentially treat this as a top-level transaction invoking that contract.
                                                 -- That is, we execute the entire tree that is potentially generated.
                                                 let rName = Wasm.uncheckedMakeReceiveName (instanceInitName (iiParameters targetInstance)) imcName
-                                                    runSuccess = handleContractUpdateV0 (incrementInterruptedCallsResources depthAndMemory rrdRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV0 ownerAccount istance) imcAmount rName imcParam
+                                                    runSuccess = handleContractUpdateV0 (incrementInterruptedCallsResources interruptedCallsResources rrdRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV0 ownerAccount istance) imcAmount rName imcParam
                                                 -- If execution of the contract succeeds resume.
                                                 -- Otherwise rollback the state and report that to the caller.
                                                 runInnerTransaction runSuccess >>= \case
@@ -1381,7 +1381,7 @@ handleContractUpdateV1 depthAndMemory originAddr istance checkAndGetSender trans
                                                 -- to the caller.
                                                 -- Otherwise we roll back all the changes and return the return value, and the error code to the caller.
                                                 let rName = Wasm.uncheckedMakeReceiveName (instanceInitName (iiParameters targetInstance)) imcName
-                                                withRollback (handleContractUpdateV1 (incrementInterruptedCallsResources depthAndMemory rrdRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV1 ownerAccount istance) imcAmount rName imcParam) >>= \case
+                                                withRollback (handleContractUpdateV1 (incrementInterruptedCallsResources interruptedCallsResources rrdRetainedMemory) originAddr targetInstance (checkAndGetBalanceInstanceV1 ownerAccount istance) imcAmount rName imcParam) >>= \case
                                                     Left cer ->
                                                         go (resumeEvent False : interruptEvent : events) =<< runInterpreter (return . WasmV1.resumeReceiveFun rrdInterruptedConfig rrdCurrentState False entryBalance (WasmV1.Error cer) (WasmV1.ccfToReturnValue cer))
                                                     Right (rVal, callEvents) -> do
@@ -1809,8 +1809,8 @@ handleContractUpdateV0 ::
     Wasm.Parameter ->
     -- | The events resulting from processing the message and all recursively processed messages.
     LocalT r m [Event' supplemented]
-handleContractUpdateV0 depthAndMemory originAddr istance checkAndGetSender transferAmount receiveName parameter = do
-    unless (allowedInterruptedCallsResources (protocolVersion @(MPV m)) depthAndMemory) $
+handleContractUpdateV0 interruptedCallsResources originAddr istance checkAndGetSender transferAmount receiveName parameter = do
+    unless (allowedInterruptedCallsResources (protocolVersion @(MPV m)) interruptedCallsResources) $
         rejectTransaction RuntimeFailure
     -- Cover administrative costs.
     tickEnergy Cost.updateContractInstanceBaseCost
@@ -1885,7 +1885,7 @@ handleContractUpdateV0 depthAndMemory originAddr istance checkAndGetSender trans
                           euContractVersion = Wasm.V0,
                           euEvents = Wasm.logs result
                         }
-            foldEvents depthAndMemory originAddr (ownerAccount, istance) initEvent txOut
+            foldEvents interruptedCallsResources originAddr (ownerAccount, istance) initEvent txOut
 
 -- Cost of a step in the traversal of the actions tree. We need to charge for
 -- this separately to prevent problems with exponentially sized trees
@@ -1912,13 +1912,13 @@ foldEvents ::
     Wasm.ActionsTree ->
     -- | List of events in order that transactions were traversed.
     LocalT r m [Event' supplemented]
-foldEvents depthAndMemory originAddr istance initEvent = fmap (initEvent :) . go
+foldEvents interruptedCallsResources originAddr istance initEvent = fmap (initEvent :) . go
   where
     go Wasm.TSend{..} = do
         getCurrentContractInstanceTicking erAddr >>= \case
             InstanceInfoV0 cinstance ->
                 handleContractUpdateV0
-                    depthAndMemory
+                    interruptedCallsResources
                     originAddr
                     cinstance
                     (uncurry checkAndGetBalanceInstanceV0 istance)
@@ -1928,7 +1928,7 @@ foldEvents depthAndMemory originAddr istance initEvent = fmap (initEvent :) . go
             InstanceInfoV1 cinstance ->
                 let c =
                         handleContractUpdateV1
-                            depthAndMemory
+                            interruptedCallsResources
                             originAddr
                             cinstance
                             (uncurry checkAndGetBalanceInstanceV1 istance)
