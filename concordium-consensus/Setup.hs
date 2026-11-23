@@ -26,18 +26,18 @@ makeRust args flags = do
     case buildOS of
         Windows -> do
             notice verbosity "Copying concordium_smart_contract_engine library"
-            rawSystemExit verbosity "cp" ["-u", smartContractRoot ++ "/wasm-chain-integration/target/release/concordium_smart_contract_engine.dll", smartContractRoot ++ "/lib/"]
+            rawSystemExit verbosity "cp" ["-u", smartContractRoot ++ "/target/release/concordium_smart_contract_engine.dll", smartContractRoot ++ "/lib/"]
             -- We remove the static library if it exists. Previously, it would have been copied
             -- over, but now we want to just link with the dynamic library, so we ensure it is
             -- removed.
             rawSystemExit verbosity "rm" ["-f", smartContractRoot ++ "/lib/libconcordium_smart_contract_engine.a"]
         _ -> do
-            rawSystemExit verbosity "ln" ["-s", "-f", "../wasm-chain-integration/target/release/libconcordium_smart_contract_engine.a", smartContractRoot ++ "/lib/"]
+            rawSystemExit verbosity "ln" ["-s", "-f", "../target/release/libconcordium_smart_contract_engine.a", smartContractRoot ++ "/lib/"]
             case buildOS of
                 OSX ->
-                    rawSystemExit verbosity "ln" ["-s", "-f", "../wasm-chain-integration/target/release/libconcordium_smart_contract_engine.dylib", smartContractRoot ++ "/lib/libconcordium_smart_contract_engine.dylib"]
+                    rawSystemExit verbosity "ln" ["-s", "-f", "../target/release/libconcordium_smart_contract_engine.dylib", smartContractRoot ++ "/lib/libconcordium_smart_contract_engine.dylib"]
                 _ ->
-                    rawSystemExit verbosity "ln" ["-s", "-f", "../wasm-chain-integration/target/release/libconcordium_smart_contract_engine.so", smartContractRoot ++ "/lib/libconcordium_smart_contract_engine.so"]
+                    rawSystemExit verbosity "ln" ["-s", "-f", "../target/release/libconcordium_smart_contract_engine.so", smartContractRoot ++ "/lib/libconcordium_smart_contract_engine.so"]
     return emptyHookedBuildInfo
 
 -- | On Windows, copy the DLL files to the binary install directory. This is to ensure that they

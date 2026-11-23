@@ -2,6 +2,11 @@
 
 ## Unreleased changes
 
+- Implemented a limit of 1GB for the WASM linear memory retained by nested smart contract calls during
+  a single transaction.
+- The V1 contract host call `state_entry_resize` has been reimplemented such that its work does not depend
+  on the current entry size, but only the new size. This corresponds with the costs charged for the call.
+
 ## 10.0.12
 
 - Implemented runtime metering of copy operations in the WASM interpreter `wasm-transform` to prevent misusing cost-free operations to emit free copy operations.
