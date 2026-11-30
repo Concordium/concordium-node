@@ -1,10 +1,12 @@
 //! Protocol-level lock configuration conversion and operation validation.
 
 use crate::failure::ResultWithBlockStateFailure;
+use crate::protocol_level_locks::queries::{
+    LockConfig as CborLockConfig, LockConfigV0, LockRole as CborLockRole,
+};
 use concordium_base::contracts_common::AccountAddress;
 use concordium_base::protocol_level_locks::{
-    LockCapability, LockConfig as CborLockConfig, LockConfigV0, LockCreateConfig, LockRecipients,
-    LockRole as CborLockRole, LockVariant, SimpleLockConfigCapability,
+    LockCapability, LockCreateConfig, LockRecipients, LockVariant, SimpleLockConfigCapability,
 };
 use concordium_base::protocol_level_tokens::CborHolderAccount;
 use concordium_base::protocol_level_tokens::{
