@@ -559,9 +559,12 @@ migrateModules migration mods = do
         -- nor deserialized.
 
         artifact <- lift (loadInstrumentedModuleV (GSWasm.miModule moduleVInterface))
+        -- Notice that V0 artifacts are recompiled to V1 artifacts using cost configuration V0 when loaded
+        -- in loadDirect on Module (which we assert in next line). Hence, there has already been some "premigration" at this point.
+        when (GSWasm.isV0LegacyArtifact (GSWasm.imWasmArtifactBytes artifact)) $
+            error $
+                "Legacy V0 artifact expected to have been recompiled when loading " ++ show (GSWasm.miModuleRef moduleVInterface)
         newModuleVInterface <-
-            -- Notice that V0 artifacts are recompiled to V1 artifacts using cost configuration V0 when loaded
-            -- in loadDirect on Module. Hence, there has already been some "premigration" at this point.
             case migration of
                 StateMigrationParametersTrivial -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
                 StateMigrationParametersP1P2 -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
