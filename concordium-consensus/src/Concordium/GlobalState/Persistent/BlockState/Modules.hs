@@ -559,8 +559,8 @@ migrateModules migration mods = do
         -- nor deserialized.
 
         artifact <- lift (loadInstrumentedModuleV (GSWasm.miModule moduleVInterface))
-        -- Notice that V0 artifacts are recompiled to V1 artifacts using cost configuration V0 when loaded
-        -- in loadDirect on Module (which we assert in next line). Hence, there has already been some "premigration" at this point.
+        -- Notice that V0 artifacts are recompiled to V1 artifacts on <= P6 (using cost configuration V0) when loaded
+        -- in loadDirect on Module. Hence, there has already been some "premigration" at this point. We assert in the next line.
         when (GSWasm.isV0LegacyArtifact (GSWasm.imWasmArtifactBytes artifact)) $
             error $
                 "Legacy V0 artifact expected to have been recompiled when loading " ++ show (GSWasm.miModuleRef moduleVInterface)
@@ -572,12 +572,14 @@ migrateModules migration mods = do
                 StateMigrationParametersP3ToP4{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
                 StateMigrationParametersP4ToP5{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
                 StateMigrationParametersP5ToP6{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
-                StateMigrationParametersP6ToP7{} -> migrateToP7 @v wasmMod -- always recompile to lower transaction costs.
+                -- always recompile to lower transaction costs.
+                StateMigrationParametersP6ToP7{} -> migrateToP7 @v wasmMod
                 StateMigrationParametersP7ToP8{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
                 StateMigrationParametersP8ToP9{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
                 StateMigrationParametersP9ToP10{} -> return $! moduleVInterface{GSWasm.miModule = PIMVMem artifact}
-                StateMigrationParametersP10ToP11{} -> migrateToP11 @v wasmMod -- recompile to new V2 cost configuration
-                -- store the module into the new state, and remove it from memory
+                -- recompile to new V2 cost configuration
+                StateMigrationParametersP10ToP11{} -> migrateToP11 @v wasmMod
+        -- store the module into the new state, and remove it from memory
         makeFlushedHashedCachedRef $!
             mkModule (getWasmVersion @v) $!
                 ModuleV
