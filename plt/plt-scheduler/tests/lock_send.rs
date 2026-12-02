@@ -5,11 +5,9 @@ use crate::utils::{BlockStateLatest, TokenInitTestParams};
 use assert_matches::assert_matches;
 use concordium_base::base::Energy;
 use concordium_base::common::cbor;
-use concordium_base::protocol_level_locks::LockInfo;
 use concordium_base::protocol_level_locks::{
-    LockCapability, LockConfig, LockConfigV0, LockCreateConfig, LockId, LockRecipients,
-    LockRole as CborLockRole, LockVariant, SimpleLockConfigCapability, SimpleLockConfigRoles,
-    SimpleLockConfigV0,
+    LockCapability, LockCreateConfig, LockId, LockRecipients, LockVariant,
+    SimpleLockConfigCapability, SimpleLockConfigRoles, SimpleLockConfigV0,
 };
 use concordium_base::protocol_level_tokens::{
     CborHolderAccount, Operation, OperationNotPermittedRejectReason, Operations, OperationsPayload,
@@ -19,6 +17,9 @@ use concordium_base::protocol_level_tokens::{
 use concordium_base::transactions::cost;
 use concordium_base::transactions::{Payload, TokenUpdatePayload};
 use plt_block_state::{entity::entity_test_stub, persistent::protocol_level_locks::p11::LockRole};
+use plt_scheduler::protocol_level_locks::queries::{
+    LockConfig, LockConfigV0, LockInfo, LockRole as CborLockRole,
+};
 use plt_scheduler_types::types::events::{BlockItemEvent, TokenTransferEvent, UnlockAmountEvent};
 use plt_scheduler_types::types::execution::TransactionOutcome;
 use plt_scheduler_types::types::reject_reasons::TransactionRejectReason;

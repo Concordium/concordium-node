@@ -1,14 +1,13 @@
 use crate::failure::{ResultWithBlockStateFailure, ResultWithBlockStateFailureExt};
 use crate::protocol_level_locks::lock_configuration::{self, LockOperation};
+use crate::protocol_level_locks::queries::LockInfo;
 use crate::protocol_level_tokens::token_module::check_transfer_constraints;
 use crate::protocol_level_tokens::{balance_operations, reject, token_amount, token_module};
 use crate::transaction_execution::TransactionExecution;
 use concordium_base::base::{AccountIndex, Energy};
 use concordium_base::common::cbor;
 use concordium_base::contracts_common::{Duration, Timestamp};
-use concordium_base::protocol_level_locks::{
-    LockAccountFunds, LockId, LockInfo, LockedTokenAmount,
-};
+use concordium_base::protocol_level_locks::{LockAccountFunds, LockId, LockedTokenAmount};
 use concordium_base::protocol_level_tokens::{CborHolderAccount, RawCbor};
 use concordium_base::protocol_level_tokens::{
     LockCancelDetails, LockCreateDetails, LockFundDetails, LockReleaseDetails, LockSendDetails,
