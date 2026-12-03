@@ -3,7 +3,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | Tests of runtime copy metering. On protocols that have the appropriate costs, code 
+-- | Tests of runtime copy metering. On protocols that have the appropriate costs, code
 -- compiled to many copy operations should not fail when called. On protocols, where the cost
 -- does not reflect the number of copy operations, the call should fail.
 module SchedulerTests.SmartContracts.V1.CopyMetering (tests) where
