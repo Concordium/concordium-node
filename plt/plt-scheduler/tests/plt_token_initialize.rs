@@ -4,11 +4,11 @@ use assert_matches::assert_matches;
 use concordium_base::common::cbor;
 use concordium_base::contracts_common::AccountAddress;
 use concordium_base::protocol_level_tokens::{
-    CborHolderAccount, MetadataUrl, TokenAmount, TokenId, TokenModuleInitializationParameters,
-    TokenModuleState,
+    CborHolderAccount, MetadataUrl, TokenAmount, TokenId, TokenMetadataUrlDetails,
+    TokenModuleInitializationParameters, TokenModuleState,
 };
 use concordium_base::updates::{CreatePlt, UpdatePayload};
-use plt_block_state::entity::entity_test_stub;
+use plt_block_state::entity::{block_state::p9::BlockStateP9, entity_test_stub};
 use plt_scheduler::TOKEN_MODULE_REF;
 use plt_scheduler_types::types::execution::{ChainUpdateOutcome, FailureKind};
 use plt_scheduler_types::types::tokens::RawTokenAmount;
@@ -55,7 +55,10 @@ fn test_initialize_token_parameters_missing() {
     let gov_account = context.external.create_account();
     let parameters = TokenModuleInitializationParameters {
         name: None,
-        metadata: Some("https://plt.token".to_owned().into()),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://plt.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(
             context
                 .external
@@ -93,12 +96,27 @@ fn test_initialize_token_parameters_missing() {
 /// parameters.
 #[test]
 fn test_initialize_token_additional_parameter() {
+    assert_initialize_rejects_additional_field(BlockStateLatest::default(), false);
+}
+
+#[test]
+fn test_initialize_token_additional_metadata_field() {
+    assert_initialize_rejects_additional_field(BlockStateP9::default(), true);
+    assert_initialize_rejects_additional_field(BlockStateLatest::default(), true);
+}
+
+fn assert_initialize_rejects_additional_field(
+    mut block_state: impl SchedulerOperations,
+    in_metadata: bool,
+) {
     let mut context = entity_test_stub::new_stubbed_context();
-    let mut block_state = BlockStateLatest::default();
     let gov_account = context.external.create_account();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
-        metadata: Some("https://plt.token".to_owned().into()),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://plt.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(
             context
                 .external
@@ -112,11 +130,22 @@ fn test_initialize_token_additional_parameter() {
         burnable: Some(true),
     };
 
-    let mut dynamic_parameters: cbor::value::Value =
-        cbor::cbor_decode(cbor::cbor_encode(&parameters)).unwrap();
-    assert_matches!(&mut dynamic_parameters, cbor::value::Value::Map(map) => {
-        map.push((cbor::value::Value::Text("additionalField".to_string()), cbor::value::Value::Text("testvalue1".to_string())));
-    });
+    use cbor::value::Value;
+    let mut dynamic_parameters: Value = cbor::cbor_decode(cbor::cbor_encode(&parameters)).unwrap();
+    let map = assert_matches!(&mut dynamic_parameters, Value::Map(map) => map);
+    let map = if in_metadata {
+        let (_, metadata) = map
+            .iter_mut()
+            .find(|(key, _)| *key == Value::Text("metadata".into()))
+            .unwrap();
+        assert_matches!(metadata, Value::Map(map) => map)
+    } else {
+        map
+    };
+    map.push((
+        Value::Text("additionalField".into()),
+        Value::Text("testvalue1".into()),
+    ));
 
     let encoded_parameters = cbor::cbor_encode(&dynamic_parameters).into();
     let token_id: TokenId = "TokenId1".parse().unwrap();
@@ -152,7 +181,10 @@ fn test_initialize_token_default_values() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -181,7 +213,7 @@ fn test_initialize_token_default_values() {
     let token_info = block_state.query_token_info(&context, &token_id).unwrap();
     let state: TokenModuleState = cbor::cbor_decode(&token_info.state.module_state).unwrap();
     assert_eq!(state.name, Some("Protocol-level token".to_owned()));
-    assert_eq!(state.metadata, Some(metadata));
+    assert_eq!(state.metadata, Some(MetadataUrl::from(metadata.url)));
     assert_eq!(state.governance_account, Some(gov_holder_account));
     assert_eq!(state.allow_list, Some(false));
     assert_eq!(state.deny_list, Some(false));
@@ -211,7 +243,10 @@ fn test_initialize_token_no_minting() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -240,7 +275,7 @@ fn test_initialize_token_no_minting() {
     let token_info = block_state.query_token_info(&context, &token_id).unwrap();
     let state: TokenModuleState = cbor::cbor_decode(&token_info.state.module_state).unwrap();
     assert_eq!(state.name, Some("Protocol-level token".to_owned()));
-    assert_eq!(state.metadata, Some(metadata));
+    assert_eq!(state.metadata, Some(MetadataUrl::from(metadata.url)));
     assert_eq!(state.governance_account, Some(gov_holder_account));
     assert_eq!(state.allow_list, Some(true));
     assert_eq!(state.deny_list, Some(false));
@@ -270,7 +305,10 @@ fn test_initialize_token_with_minting() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -299,7 +337,7 @@ fn test_initialize_token_with_minting() {
     let token_info = block_state.query_token_info(&context, &token_id).unwrap();
     let state: TokenModuleState = cbor::cbor_decode(&token_info.state.module_state).unwrap();
     assert_eq!(state.name, Some("Protocol-level token".to_owned()));
-    assert_eq!(state.metadata, Some(metadata));
+    assert_eq!(state.metadata, Some(MetadataUrl::from(metadata.url)));
     assert_eq!(state.governance_account, Some(gov_holder_account));
     assert_eq!(state.allow_list, Some(false));
     assert_eq!(state.deny_list, Some(true));
@@ -331,7 +369,10 @@ fn test_initialize_token_excessive_mint_decimals() {
     let gov_account = context.external.create_account();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
-        metadata: Some("https://plt.token".to_owned().into()),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://plt.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(
             context
                 .external
@@ -376,7 +417,10 @@ fn test_initialize_token_insufficient_mint_decimals() {
     let gov_account = context.external.create_account();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
-        metadata: Some("https://plt.token".to_owned().into()),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://plt.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(
             context
                 .external
@@ -419,7 +463,10 @@ fn test_initialize_token_non_existing_governance_account() {
     let mut block_state = BlockStateLatest::default();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
-        metadata: Some("https://plt.token".to_owned().into()),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://plt.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(NON_EXISTING_ACCOUNT.into()),
         allow_list: Some(false),
         deny_list: Some(false),
