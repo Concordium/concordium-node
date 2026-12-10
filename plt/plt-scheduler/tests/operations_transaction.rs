@@ -6,9 +6,9 @@ use assert_matches::assert_matches;
 use concordium_base::base::Energy;
 use concordium_base::common::cbor;
 use concordium_base::protocol_level_tokens::{
-    CborMemo, MetadataUrl, Operation, OperationsPayload, RawCbor, TokenAmount, TokenId,
-    TokenListUpdateEventDetails, TokenModuleInitializationParameters, TokenPauseDetails,
-    TokenPauseEventDetails, operations,
+    CborMemo, Operation, OperationsPayload, RawCbor, TokenAmount, TokenId,
+    TokenListUpdateEventDetails, TokenMetadataUrlDetails, TokenModuleInitializationParameters,
+    TokenPauseDetails, TokenPauseEventDetails, operations,
 };
 use concordium_base::transactions::{Payload, TokenUpdatePayload};
 use concordium_base::updates::{CreatePlt, UpdatePayload};
@@ -44,7 +44,10 @@ fn setup_test_plts(
     let plt_x: TokenId = PLT_X.parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 1".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltX.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltX.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1_addr.into()),
         allow_list: None,
         deny_list: None,
@@ -67,7 +70,10 @@ fn setup_test_plts(
     let plt_y: TokenId = PLT_Y.parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 2".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltY.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltY.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1_addr.into()),
         allow_list: Some(true),
         deny_list: Some(true),

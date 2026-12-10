@@ -15,7 +15,7 @@ use concordium_base::{
         SimpleLockConfigCapability, SimpleLockConfigRoles, SimpleLockConfigV0,
     },
     protocol_level_tokens::{
-        MetadataUrl, Operation, OperationsPayload, RawCbor, TokenAmount, TokenId,
+        Operation, OperationsPayload, RawCbor, TokenAmount, TokenId, TokenMetadataUrlDetails,
         TokenModuleInitializationParameters, operations,
     },
     transactions::{Payload, TokenUpdatePayload, cost},
@@ -103,7 +103,10 @@ fn test_create_simple_lock() {
     let plt_x: TokenId = "pltX".parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 1".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltX.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltX.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1.into()),
         allow_list: None,
         deny_list: None,
@@ -445,7 +448,10 @@ fn test_create_any_recipient_lock_normalizes_tokens() {
     let plt_x: TokenId = "pltX".parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 1".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltX.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltX.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1.into()),
         allow_list: None,
         deny_list: None,

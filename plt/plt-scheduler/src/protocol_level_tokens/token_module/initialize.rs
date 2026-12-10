@@ -6,7 +6,9 @@ use crate::protocol_level_tokens::balance_operations::MintWouldOverflowError;
 use crate::protocol_level_tokens::token_amount::TokenAmountDecimalsMismatchError;
 use crate::protocol_level_tokens::{balance_operations, token_amount};
 use concordium_base::common::cbor::CborSerializationError;
-use concordium_base::protocol_level_tokens::{TokenAdminRole, TokenModuleInitializationParameters};
+use concordium_base::protocol_level_tokens::{
+    MetadataUrl, TokenAdminRole, TokenModuleInitializationParameters,
+};
 use plt_block_state::entity::accounts::Accounts;
 use plt_block_state::entity::{EntityContext, EntityContextTypes};
 use plt_block_state::external::AccountNotFoundByAddressError;
@@ -42,7 +44,7 @@ pub fn initialize_token<C: EntityContextTypes>(
     context: &mut EntityContext<C>,
     events: &mut impl Extend<BlockItemEvent>,
     mut token: TokenPXRefMut<'_>,
-    init_params: &TokenModuleInitializationParameters,
+    init_params: TokenModuleInitializationParameters,
 ) -> ResultWithBlockStateFailure<(), TokenInitializationError> {
     let token_configuration = token.token_p9_base().token_configuration(context)?;
 
@@ -51,7 +53,7 @@ pub fn initialize_token<C: EntityContextTypes>(
             "Token name is missing".to_string(),
         )
     })?;
-    let metadata = init_params.metadata.as_ref().ok_or_else(|| {
+    let metadata = init_params.metadata.ok_or_else(|| {
         TokenInitializationError::InvalidInitializationParameters(
             "Token metadata is missing".to_string(),
         )
@@ -62,9 +64,14 @@ pub fn initialize_token<C: EntityContextTypes>(
         )
     })?;
     token.token_p9_base_mut().set_token_name(context, name)?;
-    token
-        .token_p9_base_mut()
-        .set_metadata_url(context, metadata)?;
+    token.token_p9_base_mut().set_metadata_url(
+        context,
+        &MetadataUrl {
+            url: metadata.url,
+            checksum_sha_256: metadata.checksum_sha_256,
+            additional: Default::default(),
+        },
+    )?;
 
     // The governance account should hold every role, except for disabled features, so we build a
     // list of every enabled role and the mandatory roles.
