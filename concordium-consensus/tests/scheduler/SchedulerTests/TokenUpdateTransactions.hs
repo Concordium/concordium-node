@@ -31,7 +31,6 @@ import qualified Concordium.GlobalState.Persistent.Account as BS
 import qualified Concordium.GlobalState.Persistent.BlobStore as Blob
 import qualified Concordium.GlobalState.Persistent.BlockState as BS
 import Concordium.Scheduler.DummyData
-import Concordium.Scheduler.ProtocolLevelTokens.Module (tokenModuleV0Ref)
 import Concordium.Scheduler.ProtocolLevelTokens.Queries
 import qualified Concordium.Scheduler.Runner as Runner
 import Concordium.Scheduler.Types
@@ -145,7 +144,7 @@ createPltBiaa pltName numDecimals initParam seqNum =
                     result
         }
   where
-    createPLT = Types.CreatePLT pltName tokenModuleV0Ref numDecimals tp
+    createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref numDecimals tp
     tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes initParam
 
 -- | Create a "pltX" token.

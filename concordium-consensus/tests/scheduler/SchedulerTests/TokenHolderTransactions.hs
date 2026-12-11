@@ -22,7 +22,6 @@ import qualified Concordium.GlobalState.Persistent.BlobStore as Blob
 import qualified Concordium.GlobalState.Persistent.BlockState as BS
 import Concordium.GlobalState.Types (BlockState)
 import Concordium.Scheduler.DummyData
-import Concordium.Scheduler.ProtocolLevelTokens.Module (tokenModuleV0Ref)
 import Concordium.Scheduler.ProtocolLevelTokens.Queries
 import qualified Concordium.Scheduler.Runner as Runner
 import Concordium.Scheduler.Types
@@ -130,7 +129,7 @@ testDeserializationFailure _ pvString =
                       tipAdditional = Map.empty
                     }
             tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
-            createPLT = Types.CreatePLT gtu tokenModuleV0Ref 0 tp
+            createPLT = Types.CreatePLT gtu Helpers.tokenModuleV0Ref 0 tp
             createPLTPayload = Types.CreatePLTUpdatePayload createPLT
             gtuEvent = TokenCreated{etcPayload = createPLT}
 
@@ -211,7 +210,7 @@ testTwoOperations _ pvString =
                       tipAdditional = Map.empty
                     }
             paramsEncoded = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
-            createPLT = Types.CreatePLT gtu tokenModuleV0Ref 0 paramsEncoded
+            createPLT = Types.CreatePLT gtu Helpers.tokenModuleV0Ref 0 paramsEncoded
             createPLTPayload = Types.CreatePLTUpdatePayload createPLT
             testOps =
                 mkOps $
@@ -363,7 +362,7 @@ testRollback _ pvString =
                       tipAdditional = Map.empty
                     }
             paramsEncoded = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
-            createPLT = Types.CreatePLT gtu tokenModuleV0Ref 0 paramsEncoded
+            createPLT = Types.CreatePLT gtu Helpers.tokenModuleV0Ref 0 paramsEncoded
             createPLTPayload = Types.CreatePLTUpdatePayload createPLT
             testOps =
                 mkOps $
@@ -571,7 +570,7 @@ testTransfer spv = property (ioProperty . theTest)
                     }
             tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
             pltName = Types.TokenId $ fromString "PLT"
-            createPLT = Types.CreatePLT pltName tokenModuleV0Ref 0 tp
+            createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref 0 tp
             condOp True = Seq.singleton
             condOp False = mempty
             mkOps = Types.rawCborFromBytes . CBOR.tokenOperationsToBytes
@@ -751,7 +750,7 @@ testTransfer spv = property (ioProperty . theTest)
                                         { tiTokenId = pltName,
                                           tiTokenState =
                                             TokenState
-                                                { tsTokenModuleRef = tokenModuleV0Ref,
+                                                { tsTokenModuleRef = Helpers.tokenModuleV0Ref,
                                                   tsDecimals = 0,
                                                   tsTotalSupply = mintAmt,
                                                   tsModuleState = expectModuleState
@@ -889,7 +888,7 @@ testPauseUnpause spv = do
             }
     tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
     pltName = Types.TokenId $ fromString "PLT"
-    createPLT = Types.CreatePLT pltName tokenModuleV0Ref 0 tp
+    createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref 0 tp
     keys1 = [(0, [(0, dummyKP)])]
     keys2 = [(0, [(0, Helpers.keyPairFromSeed 2)])]
     mkOps = Types.rawCborFromBytes . CBOR.tokenOperationsToBytes . CBOR.TokenOperations . Seq.fromList
@@ -1107,7 +1106,7 @@ testMintBurn spv mintEnabled burnEnabled = do
             }
     tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
     pltName = Types.TokenId $ fromString "PLT"
-    createPLT = Types.CreatePLT pltName tokenModuleV0Ref 0 tp
+    createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref 0 tp
     keys1 = [(0, [(0, dummyKP)])]
     keys2 = [(0, [(0, Helpers.keyPairFromSeed 2)])]
     mkOps = Types.rawCborFromBytes . CBOR.tokenOperationsToBytes . CBOR.TokenOperations . Seq.fromList
@@ -1423,7 +1422,7 @@ testNoCoinInfoTransfer _ pvString =
                       tipAdditional = Map.empty
                     }
             tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
-            createPLT = Types.CreatePLT pltName tokenModuleV0Ref 0 tp
+            createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref 0 tp
             mkOps = Types.rawCborFromBytes . CBOR.tokenOperationsToBytes
             transferOps =
                 mkOps $
@@ -1546,7 +1545,7 @@ testNoCoinInfoAllowDenyList _ pvString =
                       tipAdditional = Map.empty
                     }
             tp = Types.rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes params
-            createPLT = Types.CreatePLT pltName tokenModuleV0Ref 0 tp
+            createPLT = Types.CreatePLT pltName Helpers.tokenModuleV0Ref 0 tp
             mkOps = Types.rawCborFromBytes . CBOR.tokenOperationsToBytes . CBOR.TokenOperations . Seq.fromList
             -- Helper to build a TokenModuleEvent for a list update.
             listEvent evtType target =

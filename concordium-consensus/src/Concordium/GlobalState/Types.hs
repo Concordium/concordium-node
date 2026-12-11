@@ -17,6 +17,27 @@ import Concordium.GlobalState.Classes
 import Concordium.Types
 import Concordium.Wasm (WasmVersion)
 
+-- | The only PLT state versions mapped to node protocol versions.
+data RustPLTStateVersion (pv :: ProtocolVersion) where
+    NoPLTState ::
+        (PltStateVersionFor pv ~ 'PLTStateNone, SupportsPLT (AccountVersionFor pv) ~ 'False) =>
+        RustPLTStateVersion pv
+    RustPLTState :: (PVSupportsRustManagedPLT pv) => RustPLTStateVersion pv
+
+-- | Refine the protocol version without admitting the unused Haskell PLT state version.
+rustPLTStateVersion :: SProtocolVersion pv -> RustPLTStateVersion pv
+rustPLTStateVersion SP1 = NoPLTState
+rustPLTStateVersion SP2 = NoPLTState
+rustPLTStateVersion SP3 = NoPLTState
+rustPLTStateVersion SP4 = NoPLTState
+rustPLTStateVersion SP5 = NoPLTState
+rustPLTStateVersion SP6 = NoPLTState
+rustPLTStateVersion SP7 = NoPLTState
+rustPLTStateVersion SP8 = NoPLTState
+rustPLTStateVersion SP9 = RustPLTState
+rustPLTStateVersion SP10 = RustPLTState
+rustPLTStateVersion SP11 = RustPLTState
+
 -- | The basic types associated with a monad providing an
 --  implementation of block state.
 class BlockStateTypes (m :: Type -> Type) where
@@ -39,9 +60,6 @@ class BlockStateTypes (m :: Type -> Type) where
 
     -- | A reference to an instrumented module.
     type InstrumentedModuleRef m :: WasmVersion -> Type
-
-    -- | The type representing the mutable state of a PLT.
-    type MutableTokenState m :: Type
 
 -- | Data retrieved from the existing skov instance that is needed to construct
 --  the new instance. This is an existential type that closes over the **new**
@@ -73,7 +91,6 @@ instance BlockStateTypes (MGSTrans t m) where
     type ContractState (MGSTrans t m) = ContractState m
     type BakerInfoRef (MGSTrans t m) = BakerInfoRef m
     type InstrumentedModuleRef (MGSTrans t m) = InstrumentedModuleRef m
-    type MutableTokenState (MGSTrans t m) = MutableTokenState m
 
 deriving via MGSTrans MaybeT m instance BlockStateTypes (MaybeT m)
 deriving via MGSTrans (ExceptT e) m instance BlockStateTypes (ExceptT e m)

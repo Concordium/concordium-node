@@ -105,7 +105,6 @@ import Concordium.Types.Queries (
     makePoolPendingChange,
  )
 import Concordium.Types.SeedState
-import qualified Concordium.Types.Tokens as PLT
 import qualified Concordium.Types.TransactionOutcomes as TransactionOutcomes
 import qualified Concordium.Types.Transactions as Transactions
 import qualified Concordium.Types.UpdateQueues as UQ
@@ -4328,52 +4327,6 @@ doGetPrePreCooldownAccounts pbs = case sSupportsFlexibleCooldown sav of
   where
     sav = sAccountVersionFor (protocolVersion @pv)
 
--- | Set the recorded total circulating supply for a protocol-level token.
---  This should always be kept up-to-date with the total balance held in accounts
---  (and smart contracts).
---
---  PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-doSetTokenCirculatingSupply ::
-    forall pv m.
-    (SupportsPersistentState pv m, PVSupportsHaskellManagedPLT pv) =>
-    PersistentBlockState pv ->
-    PLT.TokenIndex ->
-    PLT.TokenRawAmount ->
-    m (PersistentBlockState pv)
-doSetTokenCirculatingSupply pbs tokIx newSupply = do
-    bsp <- loadPBS pbs
-    newPLTs <- PLT.setTokenCirculatingSupply tokIx newSupply (bspProtocolLevelTokens bsp)
-    storePBS pbs bsp{bspProtocolLevelTokens = newPLTs}
-
--- | Create a new token with the given configuration. The initial state will be empty
---  and the initial supply will be 0. Returns the token index and the updated state.
---
---  PRECONDITION: The 'TokenId' of the given configuration MUST NOT already be in use
---  by a protocol-level token, i.e. @getTokenIndex s (_pltTokenId cfg)@ should return
---  @Nothing@.
-doCreateToken ::
-    forall pv m.
-    (SupportsPersistentState pv m, PVSupportsHaskellManagedPLT pv) =>
-    PersistentBlockState pv ->
-    PLT.PLTConfiguration ->
-    m (PLT.TokenIndex, PersistentBlockState pv)
-doCreateToken pbs tokenConfig = do
-    bsp <- loadPBS pbs
-    (tokIx, newPLTs) <- PLT.createToken tokenConfig (bspProtocolLevelTokens bsp)
-    (tokIx,) <$> storePBS pbs bsp{bspProtocolLevelTokens = newPLTs}
-
-doSetTokenState ::
-    forall pv m.
-    (SupportsPersistentState pv m, PVSupportsHaskellManagedPLT pv) =>
-    PersistentBlockState pv ->
-    PLT.TokenIndex ->
-    StateV1.MutableState ->
-    m (PersistentBlockState pv)
-doSetTokenState pbs tokenIndex mutableState = do
-    bsp <- loadPBS pbs
-    newPLTs <- PLT.setTokenState tokenIndex mutableState (bspProtocolLevelTokens bsp)
-    storePBS pbs bsp{bspProtocolLevelTokens = newPLTs}
-
 -- | Update the token balance.
 doUpdateTokenAccountBalance ::
     forall pv m.
@@ -4509,39 +4462,9 @@ instance BlockStateTypes (PersistentBlockStateMonad pv r m) where
     type BakerInfoRef (PersistentBlockStateMonad pv r m) = PersistentBakerInfoRef (AccountVersionFor pv)
     type ContractState (PersistentBlockStateMonad pv r m) = Instances.InstanceStateV
     type InstrumentedModuleRef (PersistentBlockStateMonad pv r m) = Modules.PersistentInstrumentedModuleV
-    type MutableTokenState (PersistentBlockStateMonad pv r m) = StateV1.MutableState
 
 instance (PersistentState av pv r m) => ModuleQuery (PersistentBlockStateMonad pv r m) where
     getModuleArtifact = doGetModuleArtifact
-
-instance (PersistentState av pv r m) => TokenStateOperations StateV1.MutableState (PersistentBlockStateMonad pv r m) where
-    lookupTokenState = PLT.lookupTokenState
-    updateTokenState = PLT.updateTokenState
-
-instance
-    (IsProtocolVersion pv, PersistentState av pv r m) =>
-    PLTQuery (PersistentBlockState pv) StateV1.MutableState (PersistentBlockStateMonad pv r m)
-    where
-    getPLTList =
-        PLT.getPLTList . bspProtocolLevelTokens <=< loadPBS
-    getTokenIndex bs tokIx =
-        PLT.getTokenIndex tokIx . bspProtocolLevelTokens =<< loadPBS bs
-    getMutableTokenState bs tokenIndex =
-        PLT.getMutableTokenState tokenIndex . bspProtocolLevelTokens =<< loadPBS bs
-    getTokenConfiguration bs tokIx =
-        PLT.getTokenConfiguration tokIx . bspProtocolLevelTokens =<< loadPBS bs
-    getTokenCirculatingSupply bs tokIx =
-        PLT.getTokenCirculatingSupply tokIx . bspProtocolLevelTokens =<< loadPBS bs
-
-instance
-    (IsProtocolVersion pv, PersistentState av pv r m) =>
-    PLTQuery (HashedPersistentBlockState pv) StateV1.MutableState (PersistentBlockStateMonad pv r m)
-    where
-    getPLTList = getPLTList . hpbsPointers
-    getTokenIndex = getTokenIndex . hpbsPointers
-    getMutableTokenState = getMutableTokenState . hpbsPointers
-    getTokenConfiguration = getTokenConfiguration . hpbsPointers
-    getTokenCirculatingSupply = getTokenCirculatingSupply . hpbsPointers
 
 instance (IsProtocolVersion pv, PersistentState av pv r m) => BlockStateQuery (PersistentBlockStateMonad pv r m) where
     getModule = doGetModuleSource . hpbsPointers
@@ -4770,9 +4693,6 @@ instance (IsProtocolVersion pv, PersistentState av pv r m) => BlockStateOperatio
     bsoUpdateMissedRounds = doUpdateMissedRounds
     bsoPrimeForSuspension = doPrimeForSuspension
     bsoSuspendValidators = doSuspendValidators
-    bsoSetTokenCirculatingSupply = doSetTokenCirculatingSupply
-    bsoCreateToken = doCreateToken
-    bsoSetTokenState = doSetTokenState
     bsoUpdateTokenAccountBalance = doUpdateTokenAccountBalance
     bsoTouchTokenAccount = doTouchTokenAccount
     bsoGetRustPLTBlockState pbs = PLT.getRustPLTBlockState . bspProtocolLevelTokens <$> loadPBS pbs

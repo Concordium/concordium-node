@@ -166,13 +166,6 @@ getTokenInfoV2 cptr blockType blockHashPtr tokenIdPtr tokenIdLen outHash outVec 
                 Q.BQRBlock _ (Left QTMEUnknownToken) -> do
                     copyHashTo outHash res
                     return $ queryResultCode QRNotFound
-                Q.BQRBlock _ (Left e@QTMEInternal{}) -> do
-                    mvLog mvr Logger.External Logger.LLError $
-                        "Internal error processing GetTokenInfo: " ++ show e
-                    return $ queryResultCode QRInternalError
-                Q.BQRBlock _ (Left QTMEUnavailable) -> do
-                    copyHashTo outHash res
-                    return $ queryResultCode QRUnavailable
                 Q.BQRBlock _ (Right r) ->
                     returnMessageWithBlock (copier outVec) outHash (res $> r)
                 Q.BQRNoBlock ->
@@ -206,13 +199,6 @@ getTokenAuthorizationsV2 cptr blockType blockHashPtr tokenIdPtr tokenIdLen outHa
                 Q.BQRBlock _ (Left QTMEUnknownToken) -> do
                     copyHashTo outHash res
                     return $ queryResultCode QRNotFound
-                Q.BQRBlock _ (Left e@QTMEInternal{}) -> do
-                    mvLog mvr Logger.External Logger.LLError $
-                        "Internal error processing GetTokenAuthorizations: " ++ show e
-                    return $ queryResultCode QRInternalError
-                Q.BQRBlock _ (Left QTMEUnavailable) -> do
-                    copyHashTo outHash res
-                    return $ queryResultCode QRUnavailable
                 Q.BQRBlock _ (Right r) ->
                     returnMessageWithBlock (copier outVec) outHash (res $> r)
                 Q.BQRNoBlock ->

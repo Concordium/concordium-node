@@ -27,7 +27,6 @@ import qualified Concordium.GlobalState.Persistent.BlockState as BS
 import qualified Concordium.KonsensusV1.Scheduler as Block
 import Concordium.Scheduler.DummyData (makeDummyHeader)
 import qualified Concordium.Scheduler.Environment as Env
-import Concordium.Scheduler.ProtocolLevelTokens.Module (tokenModuleV0Ref)
 import Concordium.Scheduler.ProtocolLevelTokens.Queries
 import qualified Concordium.Scheduler.Runner as Runner
 import Concordium.Scheduler.Types
@@ -122,7 +121,7 @@ makeFixture count funded = do
                   tipBurnable = Just False,
                   tipAdditional = Map.empty
                 }
-        createToken = CreatePLT token tokenModuleV0Ref 0 $ rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes tokenParams
+        createToken = CreatePLT token Helpers.tokenModuleV0Ref 0 $ rawCborFromBytes $ CBOR.tokenInitializationParametersToBytes tokenParams
         lockConfig :: Encoding
         lockConfig =
             encodeMapLen 1

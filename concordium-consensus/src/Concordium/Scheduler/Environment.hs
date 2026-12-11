@@ -17,7 +17,6 @@
 
 module Concordium.Scheduler.Environment where
 
-import Data.Either
 import Data.Foldable
 import qualified Data.HashMap.Strict as HMap
 import qualified Data.HashSet as HSet
@@ -52,10 +51,7 @@ import Control.Exception (assert)
 
 import qualified Concordium.GlobalState.BlockState as BS
 import qualified Concordium.GlobalState.ContractStateV1 as StateV1
-import qualified Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens as Token
 import qualified Concordium.ID.Types as ID
-import Concordium.Scheduler.ProtocolLevelTokens.Kernel (PLTAccount, PLTKernelChargeEnergy, PLTKernelFail, PLTKernelPrivilegedUpdate)
-import Concordium.Scheduler.ProtocolLevelTokens.KernelImplementation
 import qualified Concordium.Scheduler.WasmIntegration.V1 as V1
 import Concordium.TimeMonad
 import Concordium.Wasm (IsWasmVersion)
@@ -838,36 +834,6 @@ enqueueUpdate tt p = do
     s' <- lift (BS.bsoEnqueueUpdate s tt p)
     ssBlockState .= s'
 
--- | Increment the update sequence number for Protocol Level Tokens (PLT).
--- Unlike the other chain updates this is a separate function,
--- since there is no queue associated with PLTs.
-incrementPLTUpdateSequenceNumber ::
-    (PVSupportsPLT (MPV m), BS.BlockStateOperations m) =>
-    SchedulerT m ()
-{-# INLINE incrementPLTUpdateSequenceNumber #-}
-incrementPLTUpdateSequenceNumber = do
-    s <- use ssBlockState
-    s' <- lift (BS.bsoIncrementPLTUpdateSequenceNumber s)
-    ssBlockState .= s'
-
--- | Get the 'TokenIndex' associated with a 'TokenId' (if it exists).
-getTokenIndex :: (PVSupportsHaskellManagedPLT (MPV m), BS.BlockStateOperations m) => TokenId -> SchedulerT m (Maybe Token.TokenIndex)
-{-# INLINE getTokenIndex #-}
-getTokenIndex tokenId = do
-    blockState <- use ssBlockState
-    lift (BS.getTokenIndex blockState tokenId)
-
--- | Get the configuration of a protocol-level token.
---
---  PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-getTokenConfiguration ::
-    (PVSupportsHaskellManagedPLT (MPV m), BS.BlockStateOperations m) =>
-    Token.TokenIndex -> SchedulerT m Token.PLTConfiguration
-{-# INLINE getTokenConfiguration #-}
-getTokenConfiguration tokenIndex = do
-    blockState <- use ssBlockState
-    lift (BS.getTokenConfiguration blockState tokenIndex)
-
 -- | Take a snapshot of the current block state, and run the given
 --  computation. If the result is @(_, True)@, then the block state is
 --  reverted to the snapshot. Otherwise, any changes to the block state are
@@ -883,94 +849,6 @@ withBlockStateRollback op = do
         ssBlockState .= s2
     return res
 
--- | Run a protocol-layer token (PLT) operation that invokes the PLT kernel.
---  This call does not charge energy.
---  PRECONDITION: The 'TokenIndex' must be for a PLT that exists in the current state.
-runPLT ::
-    forall m e a.
-    (PVSupportsHaskellManagedPLT (MPV m), BS.BlockStateOperations m) =>
-    Token.TokenIndex ->
-    ( forall m1.
-      ( Monad m1,
-        PLTKernelPrivilegedUpdate m1,
-        PLTKernelFail e m1,
-        PLTAccount m1 ~ (AccountIndex, AccountAddress)
-      ) =>
-      m1 a
-    ) ->
-    SchedulerT m (Either e a, [Event])
-runPLT tokenIx op = do
-    s <- use ssBlockState
-    let initialExecutionState =
-            PLTExecutionState
-                { _plteBlockState = s,
-                  _plteEvents = [],
-                  _plteEnergyUsed = 0,
-                  _plteStateIsDirty = False
-                }
-    mutState <- lift $ BS.getMutableTokenState s tokenIx
-    (res, finalExecutionState) <- lift $ do
-        config <- BS.getTokenConfiguration s tokenIx
-        let context =
-                PLTExecutionContext
-                    { _pltecTokenIndex = tokenIx,
-                      _pltecConfiguration = config,
-                      _pltecEnergy = Nothing,
-                      _pltecMutableState = mutState
-                    }
-        runKernelT op context initialExecutionState
-    when (isRight res && finalExecutionState ^. plteStateIsDirty) $ do
-        let outBlockState = finalExecutionState ^. plteBlockState
-        newBlockState <- lift $ BS.bsoSetTokenState outBlockState tokenIx mutState
-        ssBlockState .= newBlockState
-    return (res, reverse $ finalExecutionState ^. plteEvents)
-
--- | Run a protocol-layer token (PLT) operation that invokes the PLT kernel
---  and uses at the maximum the specified amount of energy. Returns the result of
---  the computation together with the used energy.
---
---  PRECONDITION: The 'TokenIndex' must be for a PLT that exists in the current state.
-runPLTWithEnergy ::
-    forall m e a.
-    (PVSupportsHaskellManagedPLT (MPV m), BS.BlockStateOperations m) =>
-    Token.TokenIndex ->
-    Energy ->
-    ( forall m1.
-      ( Monad m1,
-        PLTKernelPrivilegedUpdate m1,
-        PLTKernelFail e m1,
-        PLTKernelChargeEnergy m1,
-        PLTAccount m1 ~ (AccountIndex, AccountAddress)
-      ) =>
-      m1 a
-    ) ->
-    SchedulerT m (Either (PLTExecutionError e) a, [Event], Energy)
-runPLTWithEnergy tokenIx energy op = do
-    s <- use ssBlockState
-    let initialExecutionState =
-            PLTExecutionState
-                { _plteBlockState = s,
-                  _plteEvents = [],
-                  _plteEnergyUsed = 0,
-                  _plteStateIsDirty = False
-                }
-    mutState <- lift $ BS.getMutableTokenState s tokenIx
-    (res, finalExecutionState) <- lift $ do
-        config <- BS.getTokenConfiguration s tokenIx
-        let context =
-                PLTExecutionContext
-                    { _pltecTokenIndex = tokenIx,
-                      _pltecConfiguration = config,
-                      _pltecEnergy = Just energy,
-                      _pltecMutableState = mutState
-                    }
-        runKernelT op context initialExecutionState
-    when (isRight res && finalExecutionState ^. plteStateIsDirty) $ do
-        let outBlockState = finalExecutionState ^. plteBlockState
-        newBlockState <- lift $ BS.bsoSetTokenState outBlockState tokenIx mutState
-        ssBlockState .= newBlockState
-    return (res, reverse $ finalExecutionState ^. plteEvents, finalExecutionState ^. plteEnergyUsed)
-
 -- | Get the block state in the scheduler monad.
 --
 -- This is a Low-level interface needed for foreign function interface access.
@@ -984,20 +862,6 @@ getBlockState = use ssBlockState
 setBlockState :: (Monad m) => UpdatableBlockState m -> SchedulerT m ()
 {-# INLINE setBlockState #-}
 setBlockState = (ssBlockState .=)
-
--- | Create a new protocol-layer token with the given 'PLTConfiguration'.
---
---  PRECONDITION: There MUST NOT already be a token with the specified token ID.
---  The governance account index MUST reference a valid account.
-createToken ::
-    (PVSupportsHaskellManagedPLT (MPV m), BS.BlockStateOperations m) =>
-    Token.PLTConfiguration ->
-    SchedulerT m Token.TokenIndex
-createToken pltConfig = do
-    s <- use ssBlockState
-    (tokenIx, s') <- lift $ BS.bsoCreateToken s pltConfig
-    ssBlockState .= s'
-    return tokenIx
 
 -- | Contract state that is lazily thawed. This is used in the scheduler when
 --  looking up contracts. When looking them up first time we don't convert the
@@ -1452,7 +1316,6 @@ instance BlockStateTypes (LocalT r m) where
     type ContractState (LocalT r m) = ContractState m
     type BakerInfoRef (LocalT r m) = BakerInfoRef m
     type InstrumentedModuleRef (LocalT r m) = InstrumentedModuleRef m
-    type MutableTokenState (LocalT r m) = MutableTokenState m
 
 -- | The energy used in executing a transaction and the cost that was paid for it.
 data ExecutionCharge = ExecutionCharge

@@ -542,10 +542,6 @@ newtype PersistentTreeStateMonad state (m :: Type -> Type) (a :: Type) = Persist
           TimeMonad
         )
 
-deriving instance (TokenStateOperations ts m) => TokenStateOperations ts (PersistentTreeStateMonad state m)
-
-deriving instance (PLTQuery bs ts m) => PLTQuery bs ts (PersistentTreeStateMonad state m)
-
 deriving instance (MonadProtocolVersion m) => MonadProtocolVersion (PersistentTreeStateMonad state m)
 
 instance MonadTrans (PersistentTreeStateMonad state) where

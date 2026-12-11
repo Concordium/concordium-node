@@ -44,7 +44,6 @@ import qualified Concordium.Cost as Cost
 import qualified Concordium.GlobalState.AccountMap.LMDB as LMDBAccountMap
 import qualified Concordium.GlobalState.AccountMap.ModuleMap as ModuleMap
 import qualified Concordium.GlobalState.BlockState as BS
-import qualified Concordium.GlobalState.ContractStateV1 as StateV1
 import qualified Concordium.GlobalState.DummyData as DummyData
 import qualified Concordium.GlobalState.Persistent.Account as BS
 import qualified Concordium.GlobalState.Persistent.BlobStore as Blob
@@ -60,7 +59,7 @@ import qualified Concordium.Scheduler.Environment as EI
 import qualified Concordium.Scheduler.Runner as SchedTest
 import qualified Concordium.Scheduler.Types as Types
 import Concordium.TimeMonad
-import Concordium.Types (SProtocolVersion)
+import Concordium.Types (SProtocolVersion, TokenModuleRef (..))
 import qualified Control.Monad.Catch as Catch
 
 getResults :: [(a, Types.TransactionSummary tov)] -> [(a, Types.ValidResult)]
@@ -106,9 +105,6 @@ newtype PersistentBSM pv a = PersistentBSM
         )
 
 deriving instance (Types.IsProtocolVersion pv) => BS.AccountOperations (PersistentBSM pv)
-deriving instance (Types.IsProtocolVersion pv) => BS.TokenStateOperations StateV1.MutableState (PersistentBSM pv)
-deriving instance (Types.IsProtocolVersion pv) => BS.PLTQuery (BS.PersistentBlockState pv) StateV1.MutableState (PersistentBSM pv)
-deriving instance (Types.IsProtocolVersion pv) => BS.PLTQuery (BS.HashedPersistentBlockState pv) StateV1.MutableState (PersistentBSM pv)
 deriving instance (Types.IsProtocolVersion pv) => BS.BlockStateOperations (PersistentBSM pv)
 deriving instance (Types.IsProtocolVersion pv) => BS.BlockStateQuery (PersistentBSM pv)
 deriving instance (Types.IsProtocolVersion pv) => Types.MonadProtocolVersion (PersistentBSM pv)
@@ -899,3 +895,7 @@ assertUsedEnergyInitialization spv sourceFile initName parameter initialStateSiz
                 ++ show (srUsedEnergy result)
                 ++ " not more than lower bound "
                 ++ show costLowerBound
+
+-- | Reference of the built-in token module used by scheduler fixtures.
+tokenModuleV0Ref :: TokenModuleRef
+tokenModuleV0Ref = TokenModuleRef $ Hash.hash "TokenModuleV0"

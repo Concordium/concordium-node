@@ -82,7 +82,6 @@ import Concordium.GlobalState.BlockState (
     ModuleQuery (..),
     NewInstanceData (..),
  )
-import qualified Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens as Token
 import Concordium.GlobalState.Types
 
 import Concordium.Logger
@@ -102,21 +101,16 @@ import qualified Concordium.Crypto.Ed25519Signature as Ed25519
 import qualified Concordium.Crypto.Proofs as Proofs
 import qualified Concordium.Crypto.SignatureScheme as SigScheme
 import qualified Concordium.TransactionVerification as TVer
-import qualified Concordium.Types.ProtocolLevelTokens.CBOR as PLTTypes
 
 import Lens.Micro.Platform
 
 import qualified Concordium.GlobalState.ContractStateV1 as StateV1
-import Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens (PLTConfiguration (..))
-import Concordium.Scheduler.ProtocolLevelTokens.KernelImplementation (PLTExecutionError (..))
-import qualified Concordium.Scheduler.ProtocolLevelTokens.Module as TokenModule
 import qualified Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler as RustScheduler
 import Concordium.Scheduler.WasmIntegration.V1 (ReceiveResultData (rrdCurrentState))
 import Concordium.Types.Accounts
 import Concordium.Types.Option
 import Concordium.Wasm (IsWasmVersion)
 import qualified Concordium.Wasm as GSWasm
-import Data.Either (isLeft)
 import Data.Proxy
 import Prelude hiding (exp, mod)
 
@@ -2703,70 +2697,9 @@ handleTokenUpdate ::
     -- | Operations for the token.
     RawCbor ->
     SchedulerT m (Maybe (TransactionSummary (TransactionOutcomesVersionFor (MPV m))))
-handleTokenUpdate depositContext tokenId tokenOperations = case sPltStateVersionFor (protocolVersion @(MPV m)) of
-    SPLTStateV0 -> handleTokenUpdateHaskellManaged depositContext tokenId tokenOperations
-    SPLTStateV1 ->
-        RustScheduler.executeTransaction depositContext (TokenUpdate (ScopedTokenUpdate tokenId (EncodedTokenOperations tokenOperations)))
-
--- | Handler for a token update transaction, for protocol version where PLT state is managed in Haskell.
-handleTokenUpdateHaskellManaged ::
-    forall m.
-    ( PVSupportsHaskellManagedPLT (MPV m),
-      BlockStateOperations m
-    ) =>
-    WithDepositContext m ->
-    -- | Token symbol identifying the token to receive the operations.
-    TokenId ->
-    -- | Operations for the token.
-    RawCbor ->
-    SchedulerT m (Maybe (TransactionSummary (TransactionOutcomesVersionFor (MPV m))))
-handleTokenUpdateHaskellManaged depositContext tokenId tokenOperations =
-    withDeposit depositContext computeTransaction commitTransaction
-  where
-    senderAccount = depositContext ^. wtcSenderAccount
-    -- Execute the transaction in a modified environment
-    computeTransaction = do
-        -- Charge the base cost for this transaction type
-        tickEnergy Cost.tokenUpdateBaseCost
-        -- Fetch the token from state
-        tokenIndex <-
-            lift (getTokenIndex tokenId) >>= \case
-                Just tokenIndex -> return tokenIndex
-                Nothing -> rejectTransaction $ NonExistentTokenId tokenId
-        configuration <- lift $ getTokenConfiguration tokenIndex
-        let cannonicalTokenId = _pltTokenId configuration
-        let moduleRef = Token._pltModule configuration
-        -- TODO Tick energy for loading the module into memory based on the module size. (Issue https://linear.app/concordium/issue/COR-1337)
-        -- Invoke the token module with operations.
-        (energy, _energyLimitReason) <- getEnergy
-        (res, energyUsed) <- lift $ invokeTokenOperations energy moduleRef tokenIndex senderAccount tokenOperations
-        tickEnergy energyUsed
-        return (res, cannonicalTokenId)
-    -- Process the successful transaction computation.
-    commitTransaction _computeState (computeResult, cannonicalTokenId) =
-        return $! case computeResult of
-            Left PLTEOutOfEnergy -> TxReject OutOfEnergy
-            Left (PLTEFail encodedRejectReason) ->
-                TxReject . TokenUpdateTransactionFailed $
-                    makeTokenModuleRejectReason cannonicalTokenId encodedRejectReason
-            Right events -> TxSuccess events
-    -- Call the module of the token with the operations and return the events emitted from the token module.
-    invokeTokenOperations ::
-        Energy ->
-        TokenModuleRef ->
-        Token.TokenIndex ->
-        IndexedAccount m ->
-        RawCbor ->
-        SchedulerT m (Either (PLTExecutionError PLTTypes.EncodedTokenRejectReason) [Event], Energy)
-    invokeTokenOperations energy _ tokenIndex sender parameter = do
-        withBlockStateRollback $ do
-            let tc =
-                    TokenModule.TransactionContext
-                        { tcSender = (fst sender, depositContext ^. wtcSenderAddress),
-                          tcSenderAddress = depositContext ^. wtcSenderAddress
-                        }
-            (res, events, energyUsed) <- runPLTWithEnergy tokenIndex energy $ TokenModule.executeTokenUpdateTransaction tc parameter
-            return ((events <$ res, energyUsed), isLeft res)
+handleTokenUpdate depositContext tokenId tokenOperations =
+    case rustPLTStateVersion (protocolVersion @(MPV m)) of
+        RustPLTState -> RustScheduler.executeTransaction depositContext (TokenUpdate (ScopedTokenUpdate tokenId (EncodedTokenOperations tokenOperations)))
 
 -- * Chain updates
 
@@ -2943,41 +2876,9 @@ handleCreatePLT ::
     forall m.
     (BlockStateOperations m, PVSupportsPLT (MPV m)) =>
     UpdateHeader -> CreatePLT -> SchedulerT m (Either FailureKind ValidResult)
-handleCreatePLT updateHeader payload = case sPltStateVersionFor (protocolVersion @(MPV m)) of
-    SPLTStateV0 ->
-        handleCreatePLTHaskellManaged updateHeader payload
-    SPLTStateV1 -> RustScheduler.executeChainUpdate updateHeader payload
-
--- | Handler for processing chain update creating a new protocol level token, for protocol version where PLT state is managed in Haskell.
--- It is assumed that the signatures have already been checked.
---
--- Unlike the other chain updates there is no support for queuing the update and the effective time
--- is required to be zero.
-handleCreatePLTHaskellManaged ::
-    (BlockStateOperations m, PVSupportsHaskellManagedPLT (MPV m)) =>
-    UpdateHeader -> CreatePLT -> SchedulerT m (Either FailureKind ValidResult)
-handleCreatePLTHaskellManaged updateHeader payload = runExceptT $ do
-    unless (updateEffectiveTime updateHeader == 0) $ throwError InvalidUpdateTime
-    let tokenId = payload ^. cpltTokenId
-    maybeExistingToken <- lift $ getTokenIndex tokenId
-    when (isJust maybeExistingToken) $ throwError $ DuplicateTokenId tokenId
-    let tokenModuleRef = payload ^. cpltTokenModule
-    unless (tokenModuleRef == TokenModule.tokenModuleV0Ref) $ throwError $ InvalidTokenModuleRef tokenModuleRef
-    createResult <- lift . withBlockStateRollback $ do
-        let config =
-                PLTConfiguration
-                    { _pltTokenId = tokenId,
-                      _pltModule = tokenModuleRef,
-                      _pltDecimals = payload ^. cpltDecimals
-                    }
-        tokenIx <- createToken config
-        (res, events) <- runPLT tokenIx $ TokenModule.initializeToken (payload ^. cpltInitializationParameters)
-        return ((TokenCreated payload : events) <$ res, isLeft res)
-    case createResult of
-        Left (e :: TokenModule.InitializeTokenError) -> throwError $ TokenInitializeFailure (show e)
-        Right events -> do
-            lift incrementPLTUpdateSequenceNumber
-            return $ TxSuccess events
+handleCreatePLT updateHeader payload =
+    case rustPLTStateVersion (protocolVersion @(MPV m)) of
+        RustPLTState -> RustScheduler.executeChainUpdate updateHeader payload
 
 handleUpdateCredentials ::
     (BlockStateOperations m) =>

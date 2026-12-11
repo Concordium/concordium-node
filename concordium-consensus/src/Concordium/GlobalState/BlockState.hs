@@ -94,10 +94,7 @@ import Concordium.GlobalState.CooldownQueue (Cooldowns)
 import qualified Concordium.GlobalState.Persistent.Account.ProtocolLevelTokens as GSAccount
 import qualified Concordium.GlobalState.Persistent.BlockState.ExternalChainParameters as ECP
 import Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens (
-    PLTConfiguration,
     TokenIndex,
-    TokenStateKey,
-    TokenStateValue,
  )
 import Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens.RustPLTBlockState as RustBS
 import Concordium.GlobalState.Persistent.LMDB (FixedSizeSerialization)
@@ -498,53 +495,6 @@ instance (MonadBlobStore m, MonadProtocolVersion m, tov ~ TransactionOutcomesVer
 -- Generic instance based on the HashableTo instance
 instance (Monad m) => MHashableTo m H.Hash (TransactionSummaryV1 tov)
 
--- | Operations on mutable token state.
---  Note that 'updateTokenState' can only fail if a key is locked by an iterator.
---  If only this interface is used to manipulate the token state, it is not possible to create
---  an iterator, and thus such failures should not be possible.
-class (Monad m) => TokenStateOperations ts m where
-    -- | Lookup the token state for the given key.
-    lookupTokenState :: TokenStateKey -> ts -> m (Maybe TokenStateValue)
-
-    -- | Update the token state with a new value for the given key.
-    --  If the value is 'Nothing', the key is removed from the state.
-    --
-    --  Returns
-    --  * @Just True@ if an entry was present in the state.
-    --  * @Just False@ if no entry was present.
-    --  * @Nothing@ if the update failed because the key was locked.
-    updateTokenState :: TokenStateKey -> Maybe TokenStateValue -> ts -> m (Maybe Bool)
-
--- | Protocol-level token state query interface.
---  Note, to avoid having duplicative @getX@ and @bsoGetX@ operations, this class is parametrised
---  by the block state type, which can either be @BlockState m@ (for @getX@) or
---  @UpdateableBlockState m@ (for @bsoGetX@).
-class (MonadProtocolVersion m, Monad m, TokenStateOperations ts m) => PLTQuery bs ts m | bs m -> ts where
-    -- | Get the 'TokenId's of all protocol-level tokens registered on the chain.
-    --  If the protocol version does not support protocol-level tokens, this will return the empty
-    --  list.
-    getPLTList :: (PVSupportsHaskellManagedPLT (MPV m)) => bs -> m [TokenId]
-
-    -- | Get the 'TokenIndex' associated with a 'TokenId' (if it exists).
-    getTokenIndex :: (PVSupportsHaskellManagedPLT (MPV m)) => bs -> TokenId -> m (Maybe TokenIndex)
-
-    -- | Convert a persistent state to a mutable one that can be updated by the scheduler.
-    --
-    -- Updates to this state will only persist in the block state using 'bsoSetTokenState'.
-    --
-    -- PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-    getMutableTokenState :: (PVSupportsHaskellManagedPLT (MPV m)) => bs -> TokenIndex -> m ts
-
-    -- | Get the configuration of a protocol-level token.
-    --
-    -- PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-    getTokenConfiguration :: (PVSupportsHaskellManagedPLT (MPV m)) => bs -> TokenIndex -> m PLTConfiguration
-
-    -- | Get the circulating supply of a protocol-level token.
-    --
-    -- PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-    getTokenCirculatingSupply :: (PVSupportsHaskellManagedPLT (MPV m)) => bs -> TokenIndex -> m TokenRawAmount
-
 -- | The block query methods can query block state. They are needed by
 --  consensus itself to compute stake, get a list of and information about
 --  bakers, finalization committee, etc.
@@ -552,7 +502,7 @@ class
     ( ContractStateOperations m,
       AccountOperations m,
       ModuleQuery m,
-      PLTQuery (BlockState m) (MutableTokenState m) m
+      MonadProtocolVersion m
     ) =>
     BlockStateQuery m
     where
@@ -883,12 +833,7 @@ type ActiveBakerInfo m = ActiveBakerInfo' (BakerInfoRef m)
 -- | Block state update operations parametrized by a monad. The operations which
 --  mutate the state all also return an 'UpdatableBlockState' handle. This is to
 --  support different implementations, from pure ones to stateful ones.
-class
-    ( BlockStateQuery m,
-      PLTQuery (UpdatableBlockState m) (MutableTokenState m) m
-    ) =>
-    BlockStateOperations m
-    where
+class (BlockStateQuery m) => BlockStateOperations m where
     -- | Get the module from the module table of the state instance.
     bsoGetModule :: UpdatableBlockState m -> ModuleRef -> m (Maybe (GSWasm.ModuleInterface (InstrumentedModuleRef m)))
 
@@ -1599,13 +1544,6 @@ class
     -- Unlike the other chain updates this is a separate function, since there is no queue associated with PLTs.
     bsoIncrementPLTUpdateSequenceNumber :: (PVSupportsPLT (MPV m)) => UpdatableBlockState m -> m (UpdatableBlockState m)
 
-    -- | Convert a mutable state to a persistent one and store it in the block state.
-    --
-    -- To ensure this is future-proof, the mutable state should not be used after this call.
-    --
-    -- PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-    bsoSetTokenState :: (PVSupportsHaskellManagedPLT (MPV m)) => UpdatableBlockState m -> TokenIndex -> MutableTokenState m -> m (UpdatableBlockState m)
-
     -- | Overwrite the election difficulty, removing any queued election difficulty updates.
     --  This is intended to be used for protocol updates that affect the election difficulty in
     --  tandem with the slot duration.
@@ -1689,38 +1627,6 @@ class
     --  Returns the subset of account indices that were suspended together with their canonical
     --  addresses.
     bsoSuspendValidators :: (PVSupportsValidatorSuspension (MPV m)) => UpdatableBlockState m -> [AccountIndex] -> m ([(AccountIndex, AccountAddress)], UpdatableBlockState m)
-
-    -- | Set the recorded total circulating supply for a protocol-level token.
-    --  This should always be kept up-to-date with the total balance held in accounts
-    --  (and smart contracts).
-    --
-    --  PRECONDITION: The token identified by 'TokenIndex' MUST exist.
-    bsoSetTokenCirculatingSupply ::
-        (PVSupportsHaskellManagedPLT (MPV m)) =>
-        -- | The current block state.
-        UpdatableBlockState m ->
-        -- | The token index to update.
-        TokenIndex ->
-        -- | The new total circulating supply for the token.
-        TokenRawAmount ->
-        -- | The updated block state.
-        m (UpdatableBlockState m)
-
-    -- | Create a new token with the given configuration. The initial state will be empty
-    --  and the initial supply will be 0. Returns the token index and the updated state.
-    --
-    --  PRECONDITION: The 'TokenId' of the given configuration MUST NOT already be in use
-    --  by a protocol-level token, i.e. @getTokenIndex s (_pltTokenId cfg)@ should return
-    --  @Nothing@. The 'PLTConfiguration' MUST be valid, and in particular the
-    --  '_pltGovernanceAccountIndex' MUST reference a valid account.
-    bsoCreateToken ::
-        (PVSupportsHaskellManagedPLT (MPV m)) =>
-        -- | The current block state @s@.
-        UpdatableBlockState m ->
-        -- | The configuration for the token @cfg@.
-        PLTConfiguration ->
-        -- | The index of the new token and the updated block state.
-        m (TokenIndex, UpdatableBlockState m)
 
     -- Update the token balance. Returns 'Nothing' if the update would overflow or underflow
     -- the token balance on the account.
@@ -1920,17 +1826,6 @@ class (BlockStateOperations m, FixedSizeSerialization (BlockStateRef m)) => Bloc
 instance (Monad (t m), MonadTrans t, ModuleQuery m) => ModuleQuery (MGSTrans t m) where
     getModuleArtifact = lift . getModuleArtifact
     {-# INLINE getModuleArtifact #-}
-
-instance (Monad (t m), MonadTrans t, TokenStateOperations ts m) => TokenStateOperations ts (MGSTrans t m) where
-    lookupTokenState key = lift . lookupTokenState key
-    updateTokenState key value = lift . updateTokenState key value
-
-instance (Monad (t m), MonadTrans t, PLTQuery bs ts m) => PLTQuery bs ts (MGSTrans t m) where
-    getPLTList = lift . getPLTList
-    getTokenIndex bs = lift . getTokenIndex bs
-    getMutableTokenState blockState = lift . getMutableTokenState blockState
-    getTokenConfiguration bs = lift . getTokenConfiguration bs
-    getTokenCirculatingSupply bs = lift . getTokenCirculatingSupply bs
 
 instance (Monad (t m), MonadTrans t, BlockStateQuery m) => BlockStateQuery (MGSTrans t m) where
     getModule s = lift . getModule s
@@ -2162,9 +2057,6 @@ instance (Monad (t m), MonadTrans t, BlockStateOperations m) => BlockStateOperat
     bsoUpdateMissedRounds s = lift . bsoUpdateMissedRounds s
     bsoPrimeForSuspension s = lift . bsoPrimeForSuspension s
     bsoSuspendValidators s = lift . bsoSuspendValidators s
-    bsoSetTokenState blockState tokenIndex mutableState = lift $ bsoSetTokenState blockState tokenIndex mutableState
-    bsoSetTokenCirculatingSupply s tokIx = lift . bsoSetTokenCirculatingSupply s tokIx
-    bsoCreateToken s = lift . bsoCreateToken s
     bsoUpdateTokenAccountBalance s tokIx accIx = lift . bsoUpdateTokenAccountBalance s tokIx accIx
     bsoTouchTokenAccount s tokIx = lift . bsoTouchTokenAccount s tokIx
     bsoGetRustPLTBlockState pbs = lift $ bsoGetRustPLTBlockState pbs
@@ -2229,11 +2121,8 @@ instance (Monad (t m), MonadTrans t, BlockStateOperations m) => BlockStateOperat
     {-# INLINE bsoIsProtocolUpdateEffective #-}
     {-# INLINE bsoUpdateMissedRounds #-}
     {-# INLINE bsoPrimeForSuspension #-}
-    {-# INLINE bsoSetTokenCirculatingSupply #-}
-    {-# INLINE bsoCreateToken #-}
     {-# INLINE bsoUpdateTokenAccountBalance #-}
     {-# INLINE bsoTouchTokenAccount #-}
-    {-# INLINE bsoSetTokenState #-}
     {-# INLINE bsoSuspendValidators #-}
     {-# INLINE bsoGetRustPLTBlockState #-}
     {-# INLINE bsoGetExternalChainParameters #-}
@@ -2273,8 +2162,6 @@ instance (Monad (t m), MonadTrans t, BlockStateStorage m) => BlockStateStorage (
     {-# INLINE cacheBlockStateAndGetTransactionTable #-}
     {-# INLINE tryPopulateGlobalMaps #-}
 
-deriving via (MGSTrans MaybeT m) instance (TokenStateOperations ts m) => TokenStateOperations ts (MaybeT m)
-deriving via (MGSTrans MaybeT m) instance (PLTQuery bs ts m) => PLTQuery bs ts (MaybeT m)
 deriving via (MGSTrans MaybeT m) instance (BlockStateQuery m) => BlockStateQuery (MaybeT m)
 deriving via (MGSTrans MaybeT m) instance (AccountOperations m) => AccountOperations (MaybeT m)
 deriving via (MGSTrans MaybeT m) instance (ContractStateOperations m) => ContractStateOperations (MaybeT m)
@@ -2282,8 +2169,6 @@ deriving via (MGSTrans MaybeT m) instance (ModuleQuery m) => ModuleQuery (MaybeT
 deriving via (MGSTrans MaybeT m) instance (BlockStateOperations m) => BlockStateOperations (MaybeT m)
 deriving via (MGSTrans MaybeT m) instance (BlockStateStorage m) => BlockStateStorage (MaybeT m)
 
-deriving via (MGSTrans (ExceptT e) m) instance (TokenStateOperations ts m) => TokenStateOperations ts (ExceptT e m)
-deriving via (MGSTrans (ExceptT e) m) instance (PLTQuery bs ts m) => PLTQuery bs ts (ExceptT e m)
 deriving via (MGSTrans (ExceptT e) m) instance (BlockStateQuery m) => BlockStateQuery (ExceptT e m)
 deriving via (MGSTrans (ExceptT e) m) instance (AccountOperations m) => AccountOperations (ExceptT e m)
 deriving via (MGSTrans (ExceptT e) m) instance (ContractStateOperations m) => ContractStateOperations (ExceptT e m)

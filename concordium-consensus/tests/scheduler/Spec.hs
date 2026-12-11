@@ -25,7 +25,6 @@ import qualified SchedulerTests.SponsoredTransactions (tests)
 import qualified SchedulerTests.StakedAmountLocked (tests)
 import qualified SchedulerTests.TokenCreation (tests)
 import qualified SchedulerTests.TokenHolderTransactions (tests)
-import qualified SchedulerTests.TokenModule (tests)
 import qualified SchedulerTests.TokenUpdateTransactions (tests)
 import qualified SchedulerTests.TransactionExpirySpec (tests)
 import qualified SchedulerTests.TransactionGroupingSpec2 (tests)
@@ -124,7 +123,6 @@ main = hspec $ do
     SchedulerTests.SmartContracts.V1.CopyMetering.tests
     SchedulerTests.KonsensusV1.AutoCancelExpiredLocks.tests
     SchedulerTests.KonsensusV1.EpochTransition.tests
-    SchedulerTests.TokenModule.tests
     SchedulerTests.TokenCreation.tests
     SchedulerTests.MaxLockDurationUpdate.tests
     SchedulerTests.TokenHolderTransactions.tests

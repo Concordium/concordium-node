@@ -478,8 +478,6 @@ deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (MonadProtocolVer
 
 -- Instances required in order to use the 'AccountNonceQueryT' monad from within a block state context.
 deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance BlockStateTypes (TestAccountNonceQueryT bs m)
-deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (TokenStateOperations ts m) => TokenStateOperations ts (TestAccountNonceQueryT bs m)
-deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (PLTQuery bs' ts m) => PLTQuery bs' ts (TestAccountNonceQueryT bs m)
 deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (BlockStateQuery m) => BlockStateQuery (TestAccountNonceQueryT bs m)
 deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (ContractStateOperations m) => ContractStateOperations (TestAccountNonceQueryT bs m)
 deriving via (MGSTrans (TestAccountNonceQueryT bs) m) instance (AccountOperations m) => AccountOperations (TestAccountNonceQueryT bs m)
