@@ -826,6 +826,20 @@ processBlock parent VerifiedBlock{vbBlock = pendingBlock, ..}
                                                 <> ") does not match computed value ("
                                                 <> show computedResultHash
                                                 <> ")."
+                                        -- Temporary diagnostic for the P9 catch-up mismatch.
+                                        when (show pbHash == "f6458ce9b0f5295aa705dac0d3152464a5fe559d1ad0f0acfa4d2fe4eb2e66d9") $ do
+                                            stateHash <- getStateHash newState
+                                            outcomesHash <- getTransactionOutcomesHash newState
+                                            outcome <- getTransactionOutcome newState 0
+                                            logEvent Konsensus LLTrace $
+                                                "P9 catch-up diagnostic for block "
+                                                    <> show pbHash
+                                                    <> ": computed state hash="
+                                                    <> show stateHash
+                                                    <> ", computed transaction outcomes hash="
+                                                    <> show outcomesHash
+                                                    <> ", transaction summary[0]="
+                                                    <> show outcome
                                         flag $ BlockInvalidResultHash sBlock (bpBlock parent)
                                         rejectBlock
                                     else continue newState energyUsed
