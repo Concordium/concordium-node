@@ -6,6 +6,7 @@ use crate::{TransactionContext, protocol_level_locks, protocol_level_tokens};
 use concordium_base::common::cbor::{
     self, CborDeserialize, CborSerializationResult, SerializationOptions, UnknownMapKeys,
 };
+use concordium_base::protocol_level_locks::{LockCreateConfig, LockRecipients};
 use concordium_base::protocol_level_tokens::{Operation, Operations, OperationsPayload};
 use concordium_base::protocol_level_tokens::{TokenId, TokenOperation};
 use concordium_base::transactions;
@@ -91,6 +92,45 @@ pub(crate) fn decode_transaction_cbor<T: CborDeserialize>(
     )
 }
 
+fn validate_holder_accounts(operation: &Operation) -> CborSerializationResult<()> {
+    use protocol_level_tokens::p11::require_coin_info;
+
+    match operation {
+        Operation::TokenTransfer(details) => require_coin_info(&details.recipient),
+        Operation::TokenAddAllowList(details)
+        | Operation::TokenRemoveAllowList(details)
+        | Operation::TokenAddDenyList(details)
+        | Operation::TokenRemoveDenyList(details) => require_coin_info(&details.target),
+        Operation::TokenAssignAdminRoles(details) | Operation::TokenRevokeAdminRoles(details) => {
+            require_coin_info(&details.account)
+        }
+        Operation::LockSend(details) => {
+            require_coin_info(&details.source)?;
+            require_coin_info(&details.recipient)
+        }
+        Operation::LockRelease(details) => require_coin_info(&details.source),
+        Operation::LockCreate(details) => {
+            let LockCreateConfig::SimpleV0(config) = &details.config;
+            let recipients = match &config.recipients {
+                LockRecipients::Limited(recipients) => recipients.as_slice(),
+                LockRecipients::Any => &[],
+            };
+            recipients
+                .iter()
+                .chain(&config.holders)
+                .chain(config.roles.iter().map(|role| &role.account))
+                .try_for_each(require_coin_info)
+        }
+        Operation::TokenMint(_)
+        | Operation::TokenBurn(_)
+        | Operation::TokenPause(_)
+        | Operation::TokenUnpause(_)
+        | Operation::TokenUpdateMetadata(_)
+        | Operation::LockFund(_)
+        | Operation::LockCancel(_) => Ok(()),
+    }
+}
+
 /// Execute unscoped Token Update operations.
 fn execute_operations<C: EntityContextTypes>(
     context: &mut EntityContext<C>,
@@ -112,15 +152,21 @@ fn execute_operations<C: EntityContextTypes>(
     let mut events = Vec::new();
 
     // Decode operations
-    let operations: Vec<Operation> = match decode_transaction_cbor::<Operations>(payload.operations)
-    {
-        Ok(payload) => payload.operations,
-        Err(_) => {
-            return Ok(TransactionOutcome::Rejected(
-                TransactionRejectReason::SerializationFailure,
-            ));
-        }
-    };
+    let operations =
+        match decode_transaction_cbor::<Operations>(payload.operations).and_then(|payload| {
+            payload
+                .operations
+                .iter()
+                .try_for_each(validate_holder_accounts)?;
+            Ok(payload.operations)
+        }) {
+            Ok(operations) => operations,
+            Err(_) => {
+                return Ok(TransactionOutcome::Rejected(
+                    TransactionRejectReason::SerializationFailure,
+                ));
+            }
+        };
 
     // Execute operations
     for (index, operation) in operations.into_iter().enumerate() {
@@ -315,6 +361,56 @@ mod test {
             chain_parameters.max_lock_duration,
             Duration::from_millis(123)
         );
+    }
+
+    #[test]
+    fn test_lock_create_requires_coin_info_in_each_holder_field() {
+        use concordium_base::contracts_common::AccountAddress;
+        use concordium_base::protocol_level_locks::{SimpleLockConfigRoles, SimpleLockConfigV0};
+        use concordium_base::protocol_level_tokens::{CborHolderAccount, LockCreateDetails};
+
+        let holder = CborHolderAccount::from(AccountAddress([1; 32]));
+        let config = SimpleLockConfigV0 {
+            recipients: LockRecipients::Limited(vec![holder.clone()]),
+            holders: vec![holder.clone()],
+            expiry: common::types::TransactionTime::from_seconds(10),
+            roles: vec![SimpleLockConfigRoles {
+                account: holder.clone(),
+                roles: vec![],
+            }],
+            tokens: vec![],
+            metadata: None,
+        };
+        let validate = |config| {
+            validate_holder_accounts(&Operation::LockCreate(LockCreateDetails {
+                config: LockCreateConfig::SimpleV0(config),
+            }))
+        };
+        assert!(validate(config.clone()).is_ok());
+
+        let missing = CborHolderAccount {
+            coin_info: None,
+            ..holder
+        };
+        for config in [
+            SimpleLockConfigV0 {
+                recipients: LockRecipients::Limited(vec![missing.clone()]),
+                ..config.clone()
+            },
+            SimpleLockConfigV0 {
+                holders: vec![missing.clone()],
+                ..config.clone()
+            },
+            SimpleLockConfigV0 {
+                roles: vec![SimpleLockConfigRoles {
+                    account: missing,
+                    roles: vec![],
+                }],
+                ..config
+            },
+        ] {
+            assert!(validate(config).is_err());
+        }
     }
 
     #[test]
