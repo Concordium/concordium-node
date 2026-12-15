@@ -1,6 +1,7 @@
 use crate::block_state_polymorph::token::{TokenPXRef, TokenPXRefMut};
 use crate::failure::{ResultWithBlockStateFailure, ResultWithBlockStateFailureExt};
 use crate::protocol_level_tokens::reject;
+use crate::scheduler::p11::decode_transaction_cbor;
 use crate::transaction_execution::{OutOfEnergyError, TransactionExecution};
 use crate::{TOKEN_MODULE_REF, protocol_level_tokens::token_module};
 use concordium_base::common::cbor;
@@ -16,7 +17,6 @@ use plt_block_state::entity::block_state::p11::BlockStateP11;
 use plt_block_state::entity::{EntityContext, EntityContextTypes};
 use plt_block_state::failure::BlockStateResult;
 use plt_block_state::persistent::protocol_level_tokens::p9::TokenConfiguration;
-use plt_block_state::utils;
 use plt_scheduler_types::types::events::{BlockItemEvent, TokenCreateEvent};
 use plt_scheduler_types::types::execution::{ChainUpdateOutcome, FailureKind, TransactionOutcome};
 use plt_scheduler_types::types::queries::{
@@ -175,7 +175,7 @@ pub fn execute_create_plt_chain_update<C: EntityContextTypes>(
     }));
 
     let initialization_parameters: TokenModuleInitializationParameters =
-        match utils::cbor_decode(payload.initialization_parameters) {
+        match decode_transaction_cbor(payload.initialization_parameters) {
             Ok(parameters) => parameters,
             Err(err) => {
                 return Ok(ChainUpdateOutcome::Failed(
@@ -261,7 +261,7 @@ pub fn execute_token_update_transaction<C: EntityContextTypes>(
     let mut events = Vec::new();
 
     // Decode operations
-    let operations: TokenOperations = match utils::cbor_decode(payload.operations) {
+    let operations: TokenOperations = match decode_transaction_cbor(payload.operations) {
         Ok(operations) => operations,
         Err(err) => {
             return Ok(TransactionOutcome::Rejected(

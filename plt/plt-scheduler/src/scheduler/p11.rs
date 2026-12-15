@@ -3,6 +3,9 @@ use crate::protocol_level_locks::lock_configuration::LockOperation;
 use crate::scheduler::{ChainUpdateExecutionError, TransactionExecutionError};
 use crate::transaction_execution::{OutOfEnergyError, TransactionExecution};
 use crate::{TransactionContext, protocol_level_locks, protocol_level_tokens};
+use concordium_base::common::cbor::{
+    self, CborDeserialize, CborSerializationResult, SerializationOptions, UnknownMapKeys,
+};
 use concordium_base::protocol_level_tokens::{Operation, Operations, OperationsPayload};
 use concordium_base::protocol_level_tokens::{TokenId, TokenOperation};
 use concordium_base::transactions;
@@ -13,7 +16,6 @@ use plt_block_state::entity::block_state::p11::BlockStateP11;
 use plt_block_state::entity::{EntityContext, EntityContextTypes};
 use plt_block_state::failure::BlockStateResult;
 use plt_block_state::persistent::chain_parameters::p11::PersistentChainParametersP11;
-use plt_block_state::utils;
 use plt_scheduler_types::types::execution::{
     ChainUpdateOutcome, TransactionExecutionSummary, TransactionOutcome,
 };
@@ -74,6 +76,21 @@ pub fn execute_transaction<C: EntityContextTypes>(
     })
 }
 
+/// Decode typed CBOR from a P11 transaction using the consensus rules.
+pub(crate) fn decode_transaction_cbor<T: CborDeserialize>(
+    bytes: impl AsRef<[u8]>,
+) -> CborSerializationResult<T> {
+    cbor::cbor_decode_with_options(
+        bytes,
+        SerializationOptions {
+            unknown_map_keys: UnknownMapKeys::Fail,
+            reject_indefinite_lengths: true,
+            reject_bignums: true,
+            ..SerializationOptions::default()
+        },
+    )
+}
+
 /// Execute unscoped Token Update operations.
 fn execute_operations<C: EntityContextTypes>(
     context: &mut EntityContext<C>,
@@ -95,7 +112,8 @@ fn execute_operations<C: EntityContextTypes>(
     let mut events = Vec::new();
 
     // Decode operations
-    let operations: Vec<Operation> = match utils::cbor_decode::<Operations>(payload.operations) {
+    let operations: Vec<Operation> = match decode_transaction_cbor::<Operations>(payload.operations)
+    {
         Ok(payload) => payload.operations,
         Err(_) => {
             return Ok(TransactionOutcome::Rejected(
