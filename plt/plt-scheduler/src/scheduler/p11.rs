@@ -4,7 +4,8 @@ use crate::scheduler::{ChainUpdateExecutionError, TransactionExecutionError};
 use crate::transaction_execution::{OutOfEnergyError, TransactionExecution};
 use crate::{TransactionContext, protocol_level_locks, protocol_level_tokens};
 use concordium_base::common::cbor::{
-    self, CborDeserialize, CborSerializationResult, SerializationOptions, UnknownMapKeys,
+    self, BignumTags, CborDeserialize, CborSerializationResult, IndefiniteLengths,
+    SerializationOptions, UnknownMapKeys,
 };
 use concordium_base::protocol_level_locks::{LockCreateConfig, LockRecipients};
 use concordium_base::protocol_level_tokens::{Operation, Operations, OperationsPayload};
@@ -83,12 +84,10 @@ pub(crate) fn decode_transaction_cbor<T: CborDeserialize>(
 ) -> CborSerializationResult<T> {
     cbor::cbor_decode_with_options(
         bytes,
-        SerializationOptions {
-            unknown_map_keys: UnknownMapKeys::Fail,
-            reject_indefinite_lengths: true,
-            reject_bignums: true,
-            ..SerializationOptions::default()
-        },
+        SerializationOptions::default()
+            .unknown_map_keys(UnknownMapKeys::Fail)
+            .indefinite_lengths(IndefiniteLengths::Reject)
+            .bignum_tags(BignumTags::Reject),
     )
 }
 
