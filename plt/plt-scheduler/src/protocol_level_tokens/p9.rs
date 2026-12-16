@@ -191,7 +191,7 @@ pub fn execute_create_plt_chain_update<C: EntityContextTypes>(
         context,
         &mut events,
         TokenPXRefMut::TokenP9(&mut token),
-        &initialization_parameters,
+        initialization_parameters,
     )
     .nest()?;
 

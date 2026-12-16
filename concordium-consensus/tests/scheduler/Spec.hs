@@ -42,6 +42,7 @@ import qualified SchedulerTests.SmartContracts.V1.AccountSignatureChecks (tests)
 import qualified SchedulerTests.SmartContracts.V1.AllNewHostFunctions (tests)
 import qualified SchedulerTests.SmartContracts.V1.Caller (tests)
 import qualified SchedulerTests.SmartContracts.V1.Checkpointing (tests)
+import qualified SchedulerTests.SmartContracts.V1.CopyMetering (tests)
 import qualified SchedulerTests.SmartContracts.V1.Counter (tests)
 import qualified SchedulerTests.SmartContracts.V1.CrossMessaging (tests)
 import qualified SchedulerTests.SmartContracts.V1.CustomSectionSize (tests)
@@ -120,6 +121,7 @@ main = hspec $ do
     SchedulerTests.SmartContracts.V1.AccountSignatureChecks.tests
     SchedulerTests.SmartContracts.V1.InspectModuleReferenceAndContractName.tests
     SchedulerTests.SmartContracts.V1.Caller.tests
+    SchedulerTests.SmartContracts.V1.CopyMetering.tests
     SchedulerTests.KonsensusV1.AutoCancelExpiredLocks.tests
     SchedulerTests.KonsensusV1.EpochTransition.tests
     SchedulerTests.TokenModule.tests

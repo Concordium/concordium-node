@@ -11,12 +11,11 @@ use concordium_base::{
     },
     contracts_common::{AccountAddress, Duration},
     protocol_level_locks::{
-        LockCapability, LockConfig, LockConfigV0, LockCreateConfig, LockId, LockMetadata,
-        LockRecipients, LockRole, LockVariant, SimpleLockConfigCapability, SimpleLockConfigRoles,
-        SimpleLockConfigV0,
+        LockCapability, LockCreateConfig, LockId, LockMetadata, LockRecipients, LockVariant,
+        SimpleLockConfigCapability, SimpleLockConfigRoles, SimpleLockConfigV0,
     },
     protocol_level_tokens::{
-        MetadataUrl, Operation, OperationsPayload, RawCbor, TokenAmount, TokenId,
+        Operation, OperationsPayload, RawCbor, TokenAmount, TokenId, TokenMetadataUrlDetails,
         TokenModuleInitializationParameters, operations,
     },
     transactions::{Payload, TokenUpdatePayload, cost},
@@ -25,6 +24,7 @@ use concordium_base::{
 use plt_block_state::entity::accounts::Account;
 use plt_block_state::entity::entity_test_stub;
 use plt_block_state::persistent::chain_parameters::p11::PersistentChainParametersP11;
+use plt_scheduler::protocol_level_locks::queries::{LockConfig, LockConfigV0, LockInfo, LockRole};
 use plt_scheduler::{TOKEN_MODULE_REF, scheduler::TransactionExecutionError};
 use plt_scheduler_types::types::{
     events::{BlockItemEvent, LockCreateEvent},
@@ -103,7 +103,10 @@ fn test_create_simple_lock() {
     let plt_x: TokenId = "pltX".parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 1".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltX.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltX.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1.into()),
         allow_list: None,
         deny_list: None,
@@ -208,8 +211,7 @@ fn test_create_simple_lock() {
     );
     let lock_id = LockId::new(account_index_1, 1, 0);
     let queried = block_state.query_lock_info(&context, &lock_id).unwrap();
-    let info: concordium_base::protocol_level_locks::LockInfo =
-        cbor::cbor_decode(&queried).unwrap();
+    let info: LockInfo = cbor::cbor_decode(&queried).unwrap();
     assert_eq!(info.config, canonical_config);
     assert_eq!(
         events[0],
@@ -410,7 +412,7 @@ fn test_create_lock_with_256_duplicate_roles_persists_and_reloads() {
             lock_config: RawCbor::from(cbor::cbor_encode(&expected))
         })]
     );
-    let info: concordium_base::protocol_level_locks::LockInfo =
+    let info: LockInfo =
         cbor::cbor_decode(block_state.query_lock_info(&context, &lock_id).unwrap()).unwrap();
     assert_eq!(info.config, expected);
 
@@ -446,7 +448,10 @@ fn test_create_any_recipient_lock_normalizes_tokens() {
     let plt_x: TokenId = "pltX".parse().unwrap();
     let parameters = TokenModuleInitializationParameters {
         name: Some("Test PLT 1".to_owned()),
-        metadata: Some(MetadataUrl::from("https://pltX.token".to_string())),
+        metadata: Some(TokenMetadataUrlDetails {
+            url: "https://pltX.token".into(),
+            checksum_sha_256: None,
+        }),
         governance_account: Some(account_1.into()),
         allow_list: None,
         deny_list: None,
@@ -564,7 +569,7 @@ fn test_create_any_recipient_lock_normalizes_tokens() {
             controller,
         ) = configuration.as_ref();
         assert_eq!(controller.tokens(), &[plt_a.clone(), plt_x.clone()]);
-        let info: concordium_base::protocol_level_locks::LockInfo =
+        let info: LockInfo =
             cbor::cbor_decode(block_state.query_lock_info(&context, &lock_id).unwrap()).unwrap();
         assert_eq!(info.config, expected);
     }
@@ -606,7 +611,7 @@ fn creation_normalizes_alias_references() {
         sender,
         vec![operations::create_lock(input).into()],
     );
-    let info: concordium_base::protocol_level_locks::LockInfo = cbor::cbor_decode(
+    let info: LockInfo = cbor::cbor_decode(
         state
             .query_lock_info(&context, &LockId::new(sender, 1, 0))
             .unwrap(),
@@ -655,7 +660,7 @@ fn creation_preserves_opaque_metadata_in_event_and_query() {
     let event = assert_matches!(&events[..], [BlockItemEvent::LockCreated(event)] => event);
     let LockConfig::V0(output) = cbor::cbor_decode::<LockConfig>(&event.lock_config).unwrap();
     assert_eq!(output.metadata, metadata);
-    let info: concordium_base::protocol_level_locks::LockInfo =
+    let info: LockInfo =
         cbor::cbor_decode(state.query_lock_info(&context, &event.lock_id).unwrap()).unwrap();
     let LockConfig::V0(config) = info.config;
     assert_eq!(config.metadata, metadata);

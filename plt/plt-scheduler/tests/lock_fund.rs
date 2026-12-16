@@ -5,7 +5,6 @@ use crate::utils::{BlockStateLatest, TokenInitTestParams};
 use assert_matches::assert_matches;
 use concordium_base::base::Energy;
 use concordium_base::common::cbor;
-use concordium_base::protocol_level_locks::LockInfo;
 use concordium_base::protocol_level_locks::{LockCapability, LockId};
 use concordium_base::protocol_level_tokens::{
     Operation, RawCbor, TokenAmount, TokenId, TokenModuleAccountState, TokenModuleRejectReason,
@@ -14,6 +13,7 @@ use concordium_base::protocol_level_tokens::{Operations, OperationsPayload, oper
 use concordium_base::transactions::cost;
 use concordium_base::transactions::{Payload, TokenUpdatePayload};
 use plt_block_state::{entity::entity_test_stub, persistent::protocol_level_locks::p11::LockRole};
+use plt_scheduler::protocol_level_locks::queries::LockInfo;
 use plt_scheduler_types::types::events::{BlockItemEvent, LockAmountEvent};
 use plt_scheduler_types::types::execution::TransactionOutcome;
 use plt_scheduler_types::types::reject_reasons::TransactionRejectReason;

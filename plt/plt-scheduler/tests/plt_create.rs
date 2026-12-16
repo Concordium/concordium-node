@@ -7,7 +7,7 @@ use crate::utils::entity_traits::scheduler::SchedulerOperations;
 use assert_matches::assert_matches;
 use concordium_base::common::cbor;
 use concordium_base::protocol_level_tokens::{
-    CborHolderAccount, MetadataUrl, RawCbor, TokenAmount, TokenId,
+    CborHolderAccount, RawCbor, TokenAmount, TokenId, TokenMetadataUrlDetails,
     TokenModuleInitializationParameters, TokenModuleRef,
 };
 use concordium_base::updates::{CreatePlt, UpdatePayload};
@@ -35,7 +35,10 @@ fn test_plt_create() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -125,7 +128,10 @@ fn test_plt_create_with_minting() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -192,7 +198,10 @@ fn test_plt_create_duplicate_id() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -254,7 +263,10 @@ fn test_plt_create_unknown_token_module_reference() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         name: Some("Protocol-level token".to_owned()),
         metadata: Some(metadata.clone()),
@@ -302,7 +314,10 @@ fn test_plt_create_token_module_initialization_error() {
             .external
             .account_canonical_address(gov_account.account_index()),
     );
-    let metadata = MetadataUrl::from("https://plt.token".to_string());
+    let metadata = TokenMetadataUrlDetails {
+        url: "https://plt.token".into(),
+        checksum_sha_256: None,
+    };
     let parameters = TokenModuleInitializationParameters {
         // No name specified
         name: None,

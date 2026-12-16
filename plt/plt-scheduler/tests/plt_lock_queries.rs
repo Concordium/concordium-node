@@ -7,10 +7,9 @@ use assert_matches::assert_matches;
 use concordium_base::common::cbor;
 use concordium_base::common::cbor::value::Value;
 use concordium_base::common::types::TransactionTime;
-use concordium_base::protocol_level_locks::LockInfo;
 use concordium_base::protocol_level_locks::{
-    LockCapability, LockConfig, LockConfigV0, LockCreateConfig, LockId, LockMetadata,
-    LockRecipients, LockVariant, SimpleLockConfigV0,
+    LockCapability, LockCreateConfig, LockId, LockMetadata, LockRecipients, LockVariant,
+    SimpleLockConfigV0,
 };
 use concordium_base::protocol_level_tokens::{CborHolderAccount, RawCbor, TokenId};
 use concordium_base::protocol_level_tokens::{Operations, OperationsPayload, operations};
@@ -18,6 +17,9 @@ use concordium_base::transactions::{Payload, TokenUpdatePayload};
 use plt_block_state::entity::block_state::LockNotFoundByIdError;
 use plt_block_state::entity::entity_test_stub;
 use plt_block_state::persistent::protocol_level_locks::p11::LockRole;
+use plt_scheduler::protocol_level_locks::queries::{
+    LockConfig, LockConfigV0, LockInfo, LockRole as CborLockRole,
+};
 use plt_scheduler_types::types::tokens::RawTokenAmount;
 use std::collections::HashMap;
 
@@ -98,7 +100,7 @@ fn test_query_lock_info_cbor_round_trip_with_funded_balances() {
             recipients: LockRecipients::Limited(vec![CborHolderAccount::from(recipient_addr)]),
             holders: vec![CborHolderAccount::from(funding_addr)],
             expiry: TransactionTime::from(1_804_806_000),
-            roles: vec![concordium_base::protocol_level_locks::LockRole {
+            roles: vec![CborLockRole {
                 account: CborHolderAccount::from(funding_addr),
                 roles: vec![LockCapability::Fund],
             }],
