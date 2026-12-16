@@ -72,7 +72,7 @@ pub type FfiSchedulerEntityContext =
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is a list of block item events. If the return value
 ///   is [`status::FfiStatusCode::Failed`], it is a transaction reject reason.
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
@@ -263,7 +263,7 @@ extern "C" fn ffi_execute_transaction(
 ///
 /// On success, publishes an owned state (free with `ffi_free_plt_block_state`), consumed
 /// energy, and existing serialized events. On fatal failure, only diagnostic bytes are returned.
-/// Free the returned buffer with `free_array_len_2` in either case.
+/// Free the returned buffer with `free_array_len` in either case.
 ///
 /// # Safety
 /// The input must point to a valid P11 state, callbacks must be valid, and all output
@@ -375,7 +375,7 @@ extern "C" fn ffi_cancel_expired_locks(
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is a list of block item events. If the return value
 ///   is [`status::FfiStatusCode::Failed`], it is a failure kind.
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
