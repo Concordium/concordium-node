@@ -1,12 +1,13 @@
 use crate::block_state_polymorph::token::{TokenPXRef, TokenPXRefMut};
 use crate::failure::{ResultWithBlockStateFailure, ResultWithBlockStateFailureExt};
 use crate::protocol_level_tokens::reject;
+use crate::scheduler::p11::decode_transaction_cbor;
 use crate::transaction_execution::{OutOfEnergyError, TransactionExecution};
 use crate::{TOKEN_MODULE_REF, protocol_level_tokens::token_module};
 use concordium_base::common::cbor;
 use concordium_base::protocol_level_tokens::{
-    RawCbor, TokenId, TokenModuleInitializationParameters, TokenOperation, TokenOperations,
-    TokenOperationsPayload,
+    CborHolderAccount, RawCbor, TokenId, TokenModuleInitializationParameters, TokenOperation,
+    TokenOperations, TokenOperationsPayload,
 };
 use concordium_base::transactions;
 use concordium_base::updates::CreatePlt;
@@ -16,7 +17,6 @@ use plt_block_state::entity::block_state::p11::BlockStateP11;
 use plt_block_state::entity::{EntityContext, EntityContextTypes};
 use plt_block_state::failure::BlockStateResult;
 use plt_block_state::persistent::protocol_level_tokens::p9::TokenConfiguration;
-use plt_block_state::utils;
 use plt_scheduler_types::types::events::{BlockItemEvent, TokenCreateEvent};
 use plt_scheduler_types::types::execution::{ChainUpdateOutcome, FailureKind, TransactionOutcome};
 use plt_scheduler_types::types::queries::{
@@ -24,6 +24,33 @@ use plt_scheduler_types::types::queries::{
 };
 use plt_scheduler_types::types::reject_reasons::TransactionRejectReason;
 use plt_scheduler_types::types::tokens::TokenAmount;
+
+pub(crate) fn require_coin_info(holder: &CborHolderAccount) -> cbor::CborSerializationResult<()> {
+    if holder.coin_info.is_none() {
+        return Err(cbor::CborSerializationError::map_value_missing(
+            cbor::MapKeyRef::Positive(1),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_holder_accounts(operation: &TokenOperation) -> cbor::CborSerializationResult<()> {
+    match operation {
+        TokenOperation::Transfer(details) => require_coin_info(&details.recipient),
+        TokenOperation::AddAllowList(details)
+        | TokenOperation::RemoveAllowList(details)
+        | TokenOperation::AddDenyList(details)
+        | TokenOperation::RemoveDenyList(details) => require_coin_info(&details.target),
+        TokenOperation::AssignAdminRoles(details) | TokenOperation::RevokeAdminRoles(details) => {
+            require_coin_info(&details.account)
+        }
+        TokenOperation::Mint(_)
+        | TokenOperation::Burn(_)
+        | TokenOperation::Pause(_)
+        | TokenOperation::Unpause(_)
+        | TokenOperation::UpdateMetadata(_) => Ok(()),
+    }
+}
 
 /// Get the [`TokenId`]s of all protocol-level tokens registered on the chain.
 pub fn query_plt_list<C: EntityContextTypes>(
@@ -174,18 +201,25 @@ pub fn execute_create_plt_chain_update<C: EntityContextTypes>(
         payload: payload.clone(),
     }));
 
-    let initialization_parameters: TokenModuleInitializationParameters =
-        match utils::cbor_decode(payload.initialization_parameters) {
-            Ok(parameters) => parameters,
-            Err(err) => {
-                return Ok(ChainUpdateOutcome::Failed(
-                    FailureKind::TokenInitializeFailure(format!(
-                        "Could not decode token initialization parameters: {}",
-                        err
-                    )),
-                ));
-            }
-        };
+    let initialization_parameters = match decode_transaction_cbor::<
+        TokenModuleInitializationParameters,
+    >(payload.initialization_parameters)
+    .and_then(|parameters| {
+        if let Some(account) = &parameters.governance_account {
+            require_coin_info(account)?;
+        }
+        Ok(parameters)
+    }) {
+        Ok(parameters) => parameters,
+        Err(err) => {
+            return Ok(ChainUpdateOutcome::Failed(
+                FailureKind::TokenInitializeFailure(format!(
+                    "Could not decode token initialization parameters: {}",
+                    err
+                )),
+            ));
+        }
+    };
 
     // Initialize token in token module
     let token_initialize_result = token_module::initialize_token(
@@ -261,7 +295,15 @@ pub fn execute_token_update_transaction<C: EntityContextTypes>(
     let mut events = Vec::new();
 
     // Decode operations
-    let operations: TokenOperations = match utils::cbor_decode(payload.operations) {
+    let operations = match decode_transaction_cbor::<TokenOperations>(payload.operations).and_then(
+        |operations| {
+            operations
+                .operations
+                .iter()
+                .try_for_each(validate_holder_accounts)?;
+            Ok(operations)
+        },
+    ) {
         Ok(operations) => operations,
         Err(err) => {
             return Ok(TransactionOutcome::Rejected(

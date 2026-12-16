@@ -98,7 +98,7 @@ initialBlockStateWithCustomKeys numKeys authorizedKeys threshold = do
     Helpers.createTestBlockStateWithAccountsAndKeys accounts keys
 
 testCreatePLT :: forall pv. (IsProtocolVersion pv, PVSupportsPLT pv) => SProtocolVersion pv -> String -> Spec
-testCreatePLT _ pvString = describe pvString $ do
+testCreatePLT spv pvString = describe pvString $ do
     -- Test without initial supply
     it "Create PLT - no initial supply" $ do
         let transactionsAndAssertions :: [Helpers.BlockItemAndAssertion pv]
@@ -131,7 +131,7 @@ testCreatePLT _ pvString = describe pvString $ do
             Helpers.defaultTestConfig
             initialBlockState
             transactionsAndAssertions
-    -- Test with initial supply, and using governance account specififed wihtout coin info
+    -- P11 requires coin info on the initial governance account.
     it "Create PLT - initial supply - no coin info" $ do
         let transactionsAndAssertions :: [Helpers.BlockItemAndAssertion pv]
             transactionsAndAssertions =
@@ -141,25 +141,30 @@ testCreatePLT _ pvString = describe pvString $ do
                         st <- BS.freezeBlockState ust
                         pltList <- queryPLTList st
                         tokenInfo <- queryTokenInfo plt2 st
-                        return $ do
-                            Helpers.assertSuccessWithEvents
-                                [ TokenCreated{etcPayload = createPLT2},
-                                  TokenMint{etmTokenId = plt2, etmAmount = TokenAmount 10 0, etmTarget = dummyTokenHolder}
-                                ]
-                                result
-                            assertEqual
-                                "PLT list"
-                                [plt2]
-                                pltList
-                            assertEqual
-                                "Token info"
-                                ( Right $
-                                    expectedTokenInfo
-                                        plt2
-                                        (expectModuleState params2)
-                                        (TokenAmount 10 0)
-                                )
-                                tokenInfo
+                        return $
+                            if demoteProtocolVersion spv >= P11
+                                then do
+                                    Helpers.assertUpdateFailureWithReason
+                                        (TokenInitializeFailure "Could not decode token initialization parameters: map value for key Positive(1) not present and cannot be null")
+                                        result
+                                    assertEqual "PLT list" [] pltList
+                                    assertEqual "Token info" (Left QTMEUnknownToken) tokenInfo
+                                else do
+                                    Helpers.assertSuccessWithEvents
+                                        [ TokenCreated{etcPayload = createPLT2},
+                                          TokenMint{etmTokenId = plt2, etmAmount = TokenAmount 10 0, etmTarget = dummyTokenHolder}
+                                        ]
+                                        result
+                                    assertEqual "PLT list" [plt2] pltList
+                                    assertEqual
+                                        "Token info"
+                                        ( Right $
+                                            expectedTokenInfo
+                                                plt2
+                                                (expectModuleState params2)
+                                                (TokenAmount 10 0)
+                                        )
+                                        tokenInfo
                     }
                 ]
         Helpers.runSchedulerTestAssertIntermediateStates

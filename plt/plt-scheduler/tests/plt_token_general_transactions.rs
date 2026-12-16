@@ -38,30 +38,44 @@ fn test_update_token_decode_failure() {
         None,
     );
 
-    let payload = TokenOperationsPayload {
-        token_id: token_id.clone(),
-        operations: RawCbor::from(vec![]),
-    };
+    let missing_coin_info = cbor::cbor_encode(&vec![TokenOperation::Transfer(TokenTransfer {
+        amount: TokenAmount::from_raw(1000, 2),
+        recipient: CborHolderAccount {
+            coin_info: None,
+            address: NON_EXISTING_ACCOUNT,
+        },
+        memo: None,
+    })]);
     let gov_account_addr = context
         .external
         .account_canonical_address(gov_account.account_index());
-    let result = block_state
-        .execute_transaction(
-            &mut context,
-            utils::simple_transaction_context(gov_account_addr),
-            gov_account.account_index(),
-            Payload::TokenUpdate {
-                payload: TokenUpdatePayload::Scoped(payload),
-            },
-        )
-        .expect("transaction internal error");
+    for (bytes, expected_cause) in [
+        (vec![], "IO error"),
+        (vec![0x9f, 0xff], "indefinite CBOR length"),
+        (missing_coin_info, "map value for key Positive(1)"),
+    ] {
+        let payload = TokenOperationsPayload {
+            token_id: token_id.clone(),
+            operations: RawCbor::from(bytes),
+        };
+        let result = block_state
+            .execute_transaction(
+                &mut context,
+                utils::simple_transaction_context(gov_account_addr),
+                gov_account.account_index(),
+                Payload::TokenUpdate {
+                    payload: TokenUpdatePayload::Scoped(payload),
+                },
+            )
+            .expect("transaction internal error");
 
-    let reject_reason = assert_matches!(result.outcome, TransactionOutcome::Rejected(r) => r);
-    let reject_reason = utils::assert_token_module_reject_reason(&token_id, reject_reason);
-    assert_matches!(reject_reason, TokenModuleRejectReason::DeserializationFailure(
-        DeserializationFailureRejectReason { cause: Some(cause) }) => {
-        assert!(cause.contains("IO error"), "cause: {}", cause);
-    });
+        let reject_reason = assert_matches!(result.outcome, TransactionOutcome::Rejected(r) => r);
+        let reject_reason = utils::assert_token_module_reject_reason(&token_id, reject_reason);
+        assert_matches!(reject_reason, TokenModuleRejectReason::DeserializationFailure(
+            DeserializationFailureRejectReason { cause: Some(cause) }) => {
+            assert!(cause.contains(expected_cause), "cause: {cause}");
+        });
+    }
 }
 
 /// Test additional fields specified in token update operation.

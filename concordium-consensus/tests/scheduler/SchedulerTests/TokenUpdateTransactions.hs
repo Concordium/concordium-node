@@ -200,7 +200,7 @@ distinctAlias addr
 --   {"tokenMint": {"token": "pltY", "amount": 4([0, 100000])}},
 --   {"tokenPause": {"token": "pltX"}},
 --   {"tokenAddAllowList": {
---     "token": "pltY", "target": 40307({
+--     "token": "pltY", "target": 40307({1: 40305({1: 919}),
 --       3: h'170086c8ae4ab9a4c8158b907fdd731935fe99dcabce1fa6f3da0991dde82c50'})
 --   }},
 --   {"tokenAddDenyList": {
@@ -223,7 +223,7 @@ distinctAlias addr
 --   {"tokenUnpause": {"token": "pltX"}},
 --   {"tokenBurn": {"token": "PltX", "amount": 4([-2, 10])}},
 --   {"tokenRemoveAllowList": {
---     "token": "plty", "target": 40307({
+--     "token": "plty", "target": 40307({1: 40305({1: 919}),
 --       3: h'e26c23d707abfc3a1abb11ca6a286ddcf583febf9c7dda634e304bd059f588e3'})
 --   }}
 -- ]
@@ -237,7 +237,7 @@ unscopedMultiOperations =
     \\x59\x66\x61\x6d\x6f\x75\x6e\x74\xc4\x82\x00\x1a\x00\x01\x86\xa0\xa1\x6a\x74\x6f\x6b\x65\x6e\x50\
     \\x61\x75\x73\x65\xa1\x65\x74\x6f\x6b\x65\x6e\x64\x70\x6c\x74\x58\xa1\x71\x74\x6f\x6b\x65\x6e\x41\
     \\x64\x64\x41\x6c\x6c\x6f\x77\x4c\x69\x73\x74\xa2\x65\x74\x6f\x6b\x65\x6e\x64\x70\x6c\x74\x59\x66\
-    \\x74\x61\x72\x67\x65\x74\xd9\x9d\x73\xa1\x03\x58\x20\x17\x00\x86\xc8\xae\x4a\xb9\xa4\xc8\x15\x8b\
+    \\x74\x61\x72\x67\x65\x74\xd9\x9d\x73\xa2\x01\xd9\x9d\x71\xa1\x01\x19\x03\x97\x03\x58\x20\x17\x00\x86\xc8\xae\x4a\xb9\xa4\xc8\x15\x8b\
     \\x90\x7f\xdd\x73\x19\x35\xfe\x99\xdc\xab\xce\x1f\xa6\xf3\xda\x09\x91\xdd\xe8\x2c\x50\xa1\x70\x74\
     \\x6f\x6b\x65\x6e\x41\x64\x64\x44\x65\x6e\x79\x4c\x69\x73\x74\xa2\x65\x74\x6f\x6b\x65\x6e\x64\x70\
     \\x6c\x74\x59\x66\x74\x61\x72\x67\x65\x74\xd9\x9d\x73\xa2\x01\xd9\x9d\x71\xa1\x01\x19\x03\x97\x03\
@@ -258,7 +258,7 @@ unscopedMultiOperations =
     \\x64\x70\x6c\x74\x58\xa1\x69\x74\x6f\x6b\x65\x6e\x42\x75\x72\x6e\xa2\x65\x74\x6f\x6b\x65\x6e\x64\
     \\x50\x6c\x74\x58\x66\x61\x6d\x6f\x75\x6e\x74\xc4\x82\x21\x0a\xa1\x74\x74\x6f\x6b\x65\x6e\x52\x65\
     \\x6d\x6f\x76\x65\x41\x6c\x6c\x6f\x77\x4c\x69\x73\x74\xa2\x65\x74\x6f\x6b\x65\x6e\x64\x70\x6c\x74\
-    \\x79\x66\x74\x61\x72\x67\x65\x74\xd9\x9d\x73\xa1\x03\x58\x20\xe2\x6c\x23\xd7\x07\xab\xfc\x3a\x1a\
+    \\x79\x66\x74\x61\x72\x67\x65\x74\xd9\x9d\x73\xa2\x01\xd9\x9d\x71\xa1\x01\x19\x03\x97\x03\x58\x20\xe2\x6c\x23\xd7\x07\xab\xfc\x3a\x1a\
     \\xbb\x11\xca\x6a\x28\x6d\xdc\xf5\x83\xfe\xbf\x9c\x7d\xda\x63\x4e\x30\x4b\xd0\x59\xf5\x88\xe3"
 
 -- | The expected events from executing 'unscopedMultiOperations'.
@@ -284,7 +284,7 @@ unscopedMultiEvents =
       TokenModuleEvent
         { etmeTokenId = pltY,
           etmeType = TokenEventType "addAllowList",
-          etmeDetails = CBOR.encodeTargetDetails (CBOR.accountTokenHolderShort dummyAddress2)
+          etmeDetails = CBOR.encodeTargetDetails (CBOR.accountTokenHolder dummyAddress2)
         },
       TokenModuleEvent
         { etmeTokenId = pltY,
@@ -321,7 +321,7 @@ unscopedMultiEvents =
       TokenModuleEvent
         { etmeTokenId = pltY,
           etmeType = TokenEventType "removeAllowList",
-          etmeDetails = CBOR.encodeTargetDetails (CBOR.accountTokenHolderShort dummyAddress)
+          etmeDetails = CBOR.encodeTargetDetails (CBOR.accountTokenHolder dummyAddress)
         }
     ]
   where
@@ -360,7 +360,7 @@ testUnscopedMulti spv = case sSupportsPLT (sAccountVersionFor spv) of
                 ai2 <- queryAccountTokens acc2 st
                 return $ do
                     Helpers.assertSuccessWithEvents unscopedMultiEvents result
-                    assertEqual "used energy" 1859 (Helpers.srUsedEnergy result)
+                    assertEqual "used energy" 1877 (Helpers.srUsedEnergy result)
                     assertEqual
                         "pltX supply"
                         (Right $ TokenAmount 9990 2)
