@@ -9,6 +9,7 @@
 -- | Test of token holder transactions
 module SchedulerTests.TokenHolderTransactions (tests) where
 
+import Concordium.Cost (tokenTransferCost)
 import qualified Concordium.Crypto.SignatureScheme as SigScheme
 import Concordium.ID.Types as ID
 import qualified Concordium.Types.ProtocolLevelTokens.CBOR as CBOR
@@ -105,6 +106,14 @@ testNonExistingToken _ pvString =
             initialBlockState
             transactionsAndAssertions
 
+assertDeserializationFailure :: Types.TokenId -> Helpers.SchedulerResult tov -> Assertion
+assertDeserializationFailure tokenId =
+    Helpers.assertRejectWhere $ \case
+        TokenUpdateTransactionFailed reason -> do
+            assertEqual "Module reject reason token id" tokenId (tmrrTokenId reason)
+            assertEqual "Module reject reason type" (TokenEventType "deserializationFailure") (tmrrType reason)
+        _ -> assertFailure "not TokenUpdateTransactionFailed"
+
 -- | Test CBOR deserialization failure of token update operations.
 testDeserializationFailure ::
     forall pv.
@@ -161,22 +170,7 @@ testDeserializationFailure _ pvString =
                                   metadata = makeDummyHeader dummyAddress 1 1_000,
                                   keys = [(0, [(0, dummyKP)])]
                                 },
-                      biaaAssertion = \result _ -> do
-                        return $
-                            Helpers.assertRejectWhere
-                                ( \case
-                                    TokenUpdateTransactionFailed tmrj -> do
-                                        assertEqual
-                                            "Module reject reason token id"
-                                            (tmrrTokenId tmrj)
-                                            gtu
-                                        assertEqual
-                                            "Module reject reason type"
-                                            (tmrrType tmrj)
-                                            (Types.TokenEventType $ fromString "deserializationFailure")
-                                    _ -> assertFailure "not TokenUpdateTransactionFailed"
-                                )
-                                result
+                      biaaAssertion = \result _ -> return $ assertDeserializationFailure gtu result
                     }
                 ]
         Helpers.runSchedulerTestAssertIntermediateStates
@@ -618,7 +612,9 @@ testTransfer spv = property (ioProperty . theTest)
             addressDeltaEnergy
                 | tcShortRecv = 0
                 | otherwise = 9
-            requiredEnergy = 642 + memoEnergy + addressDeltaEnergy
+            rejectsShortRecipient = tcShortRecv && demoteProtocolVersion spv >= Types.P11
+            -- P11 rejects the short form before charging for the transfer operation.
+            requiredEnergy = 642 + memoEnergy + addressDeltaEnergy - (if rejectsShortRecipient then tokenTransferCost else 0)
             testEnergy = if tcEnergyInsufficient then requiredEnergy - 1 else requiredEnergy
             assertTokenReject trr =
                 Helpers.assertRejectWithReason
@@ -764,6 +760,9 @@ testTransfer spv = property (ioProperty . theTest)
                                     Helpers.assertRejectWithReason OutOfEnergy result
                                     -- The full supplied energy will be used in the case of an
                                     -- out-of-energy failure.
+                                    postCheck False
+                                | rejectsShortRecipient -> do
+                                    assertDeserializationFailure pltName result
                                     postCheck False
                                 | tcRecvInvalid && demoteProtocolVersion spv >= Types.P11 -> do
                                     assertTokenReject
@@ -1393,15 +1392,25 @@ testMintBurn spv mintEnabled burnEnabled = do
             }
         ]
 
--- | Test that a token transfer is accepted when the recipient address has no coin info.
---  Verifies that the resulting balances are correct after the transfer.
+-- | Assert deserialization failure from P11, or run the legacy assertions.
+expectShortAddressResult ::
+    (IsProtocolVersion pv) =>
+    SProtocolVersion pv ->
+    Types.TokenId ->
+    Helpers.TransactionAssertion pv ->
+    Helpers.TransactionAssertion pv
+expectShortAddressResult spv tokenId legacyAssertion result state
+    | demoteProtocolVersion spv >= Types.P11 = return $ assertDeserializationFailure tokenId result
+    | otherwise = legacyAssertion result state
+
+-- | Short-form recipients are rejected from P11. Before P11, the transfer updates both balances.
 testNoCoinInfoTransfer ::
     forall pv.
     (IsProtocolVersion pv, PVSupportsPLT pv) =>
     SProtocolVersion pv ->
     String ->
     Spec
-testNoCoinInfoTransfer _ pvString =
+testNoCoinInfoTransfer spv pvString =
     specify (pvString ++ ": Token transfer with no coin info in recipient address") $ do
         let govAcct = CBOR.accountTokenHolder dummyAddress
             -- Recipient address without coin info (the "short" / untagged form).
@@ -1471,14 +1480,13 @@ testNoCoinInfoTransfer _ pvString =
                                   metadata = makeDummyHeader dummyAddress 1 10_000,
                                   keys = [(0, [(0, dummyKP)])]
                                 },
-                      biaaAssertion = \result ust -> do
+                      biaaAssertion = expectShortAddressResult spv pltName $ \result ust -> do
                         st <- BS.freezeBlockState ust
                         senderIndex <- fromJust <$> BS.getAccount st dummyAddress
                         destIndex <- fromJust <$> BS.getAccount st dummyAddress2
                         senderTokens <- queryAccountTokens senderIndex st
                         destTokens <- queryAccountTokens destIndex st
                         return $ do
-                            -- Transfer to a short-form (no coin info) address is accepted.
                             Helpers.assertSuccessWithEvents
                                 [ TokenTransfer
                                     { ettTokenId = pltName,
@@ -1514,8 +1522,7 @@ testNoCoinInfoTransfer _ pvString =
                   tmasAdditional = mempty
                 }
 
--- | Test that allow/deny list operations are accepted when the target address has no coin info.
---  Verifies that:
+-- | Short-form list targets are rejected from P11. Before P11, this verifies that:
 --  - Operations with no-coin-info addresses are accepted.
 --  - Output events carry coin info exactly as specified in the operation (i.e. absent if absent).
 --  - Reject reasons always report addresses with coin info set.
@@ -1526,7 +1533,7 @@ testNoCoinInfoAllowDenyList ::
     SProtocolVersion pv ->
     String ->
     Spec
-testNoCoinInfoAllowDenyList _ pvString =
+testNoCoinInfoAllowDenyList spv pvString =
     specify (pvString ++ ": Allow/deny list operations with no coin info in target address") $ do
         let govAcct = CBOR.accountTokenHolder dummyAddress
             -- Target address without coin info (the "short" / untagged form).
@@ -1595,8 +1602,7 @@ testNoCoinInfoAllowDenyList _ pvString =
                                 ]
                                 result
                     },
-                  -- Add dummyAddress2 to the allow list using a short-form (no coin info) address.
-                  -- The operation is accepted and the output event target has no coin info.
+                  -- Add dummyAddress2 to the allow list using a short-form address.
                   Helpers.BlockItemAndAssertion
                     { biaaTransaction =
                         Runner.AccountTx $
@@ -1609,13 +1615,11 @@ testNoCoinInfoAllowDenyList _ pvString =
                                   metadata = makeDummyHeader dummyAddress 1 10_000,
                                   keys = [(0, [(0, dummyKP)])]
                                 },
-                      biaaAssertion = \result ust -> do
+                      biaaAssertion = expectShortAddressResult spv pltName $ \result ust -> do
                         st <- BS.freezeBlockState ust
                         destIndex <- fromJust <$> BS.getAccount st dummyAddress2
                         destTokens <- queryAccountTokens destIndex st
                         return $ do
-                            -- Accepted; event carries the target address exactly as in the
-                            -- operation (no coin info, since the operation had none).
                             Helpers.assertSuccessWithEvents
                                 [listEvent "addAllowList" targetShort]
                                 result
@@ -1625,10 +1629,8 @@ testNoCoinInfoAllowDenyList _ pvString =
                                 [Token{tokenId = pltName, tokenAccountState = TokenAccountState{balance = TokenAmount 0 0, moduleAccountState = expectTargetAccountState True False}}]
                                 destTokens
                     },
-                  -- Attempt a transfer from dummyAddress (not on the allow list) to
-                  -- dummyAddress2 (which is on the allow list), using the short-form recipient
-                  -- address to also exercise no-coin-info in a rejected operation.
-                  -- This is rejected; the reject reason reports the sender address with coin info set.
+                  -- Before P11, this transfer reaches the allow-list check and reports
+                  -- the sender with coin info in the rejection.
                   Helpers.BlockItemAndAssertion
                     { biaaTransaction =
                         Runner.AccountTx $
@@ -1649,10 +1651,8 @@ testNoCoinInfoAllowDenyList _ pvString =
                                   metadata = makeDummyHeader dummyAddress 2 10_000,
                                   keys = [(0, [(0, dummyKP)])]
                                 },
-                      biaaAssertion = \result _ ->
+                      biaaAssertion = expectShortAddressResult spv pltName $ \result _ ->
                         return $
-                            -- Rejected: sender (dummyAddress) is not on the allow list.
-                            -- The reject reason uses the full-form address (coin info set).
                             assertTokenReject
                                 CBOR.OperationNotPermitted
                                     { trrOperationIndex = 0,
@@ -1661,8 +1661,7 @@ testNoCoinInfoAllowDenyList _ pvString =
                                     }
                                 result
                     },
-                  -- Add dummyAddress2 to the deny list using a short-form (no coin info) address.
-                  -- The operation is accepted and the output event target has no coin info.
+                  -- Add dummyAddress2 to the deny list using a short-form address.
                   Helpers.BlockItemAndAssertion
                     { biaaTransaction =
                         Runner.AccountTx $
@@ -1675,13 +1674,11 @@ testNoCoinInfoAllowDenyList _ pvString =
                                   metadata = makeDummyHeader dummyAddress 3 10_000,
                                   keys = [(0, [(0, dummyKP)])]
                                 },
-                      biaaAssertion = \result ust -> do
+                      biaaAssertion = expectShortAddressResult spv pltName $ \result ust -> do
                         st <- BS.freezeBlockState ust
                         destIndex <- fromJust <$> BS.getAccount st dummyAddress2
                         destTokens <- queryAccountTokens destIndex st
                         return $ do
-                            -- Accepted; event carries the target address exactly as in the
-                            -- operation (no coin info, since the operation had none).
                             Helpers.assertSuccessWithEvents
                                 [listEvent "addDenyList" targetShort]
                                 result
