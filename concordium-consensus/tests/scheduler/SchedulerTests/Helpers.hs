@@ -152,6 +152,13 @@ forEveryProtocolVersion check =
       check Types.SP11 "P11"
     ]
 
+-- | Run a test against the latest supported protocol version.
+forLatestProtocolVersion ::
+    (forall pv. (Types.IsProtocolVersion pv) => Types.SProtocolVersion pv -> a) ->
+    a
+forLatestProtocolVersion check = case Types.promoteProtocolVersion maxBound of
+    Types.SomeProtocolVersion spv -> check spv
+
 -- | Convert an energy value to an amount, based on the exchange rates used in
 --   'DummyData.dummyChainParameters'.
 energyToAmount :: Types.Energy -> Types.Amount

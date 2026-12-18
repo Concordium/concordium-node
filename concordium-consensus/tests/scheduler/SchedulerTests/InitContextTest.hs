@@ -104,5 +104,5 @@ testInit spv pvString = specify
 tests :: Spec
 tests =
     describe "Init context in transactions." $
-        sequence_ $
-            Helpers.forEveryProtocolVersion testInit
+        -- P11 and later reject V0 initialization before the contract can inspect its init context.
+        testInit Types.SP10 "P10"

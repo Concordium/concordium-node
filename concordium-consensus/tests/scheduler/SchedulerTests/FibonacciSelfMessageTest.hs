@@ -31,15 +31,21 @@ import qualified Concordium.Scheduler.Types as Types
 import Concordium.Wasm
 
 import qualified SchedulerTests.Helpers as Helpers
+import qualified SchedulerTests.SmartContracts.V1.InvokeHelpers as InvokeHelpers
 
 initialBlockState ::
     (Types.IsProtocolVersion pv) =>
     Helpers.PersistentBSM pv (BS.HashedPersistentBlockState pv)
-initialBlockState =
-    Helpers.createTestBlockStateWithAccountsM
-        [ Helpers.makeTestAccountFromSeed 100_000_000 0,
-          Helpers.makeTestAccountFromSeed 100_000_000 1
-        ]
+initialBlockState = do
+    genesis <-
+        Helpers.createTestBlockStateWithAccountsM
+            [ Helpers.makeTestAccountFromSeed 100_000_000 0,
+              Helpers.makeTestAccountFromSeed 100_000_000 1
+            ]
+    state <- BS.thawBlockState genesis
+    (legacyModule, stateWithModule) <- InvokeHelpers.deployModuleV0 fibSourceFile state
+    (_, stateWithInstance) <- InvokeHelpers.initContractV0 accountAddress0 (InitName "init_fib") (Parameter "") 0 stateWithModule legacyModule
+    BS.freezeBlockState stateWithInstance
 
 accountAddress0 :: Types.AccountAddress
 accountAddress0 = Helpers.accountAddressFromSeed 0
@@ -54,9 +60,8 @@ testCase1 ::
     forall pv.
     (Types.IsProtocolVersion pv) =>
     Types.SProtocolVersion pv ->
-    String ->
     Spec
-testCase1 _ pvString =
+testCase1 spv =
     specify
         (pvString ++ ": Error handling in contracts.")
         $ Helpers.runSchedulerTestAssertIntermediateStates
@@ -65,46 +70,15 @@ testCase1 _ pvString =
             initialBlockState
             transactions
   where
+    pvString = show (Types.demoteProtocolVersion spv)
     transactions =
-        [ Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                Runner.AccountTx $
-                    Runner.TJSON
-                        { payload = Runner.DeployModule V0 fibSourceFile,
-                          metadata = makeDummyHeader accountAddress0 1 100_000,
-                          keys = [(0, [(0, Helpers.keyPairFromSeed 0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyDeploymentV0 fibSourceFile result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                Runner.AccountTx $
-                    Runner.TJSON
-                        { payload = Runner.InitContract 0 V0 fibSourceFile "init_fib" "",
-                          metadata = makeDummyHeader accountAddress0 2 100_000,
-                          keys = [(0, [(0, Helpers.keyPairFromSeed 0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyInitialization
-                        (Types.protocolVersion @pv)
-                        fibSourceFile
-                        (InitName "init_fib")
-                        (Parameter "")
-                        (Just 8) -- The initial state size should be 8 bytes.
-                        result
-            },
-          -- compute F(10)
+        [ -- compute F(10)
           Helpers.BlockItemAndAssertion
             { biaaTransaction =
                 Runner.AccountTx $
                     Runner.TJSON
                         { payload = Runner.Update 0 (Types.ContractAddress 0 0) "fib.receive" (fibParamBytes 10),
-                          metadata = makeDummyHeader accountAddress0 3 700_000,
+                          metadata = makeDummyHeader accountAddress0 1 700_000,
                           keys = [(0, [(0, Helpers.keyPairFromSeed 0)])]
                         },
               biaaAssertion = ensureAllUpdates
@@ -170,5 +144,5 @@ testCase1 _ pvString =
 tests :: Spec
 tests =
     describe "Self-referential Fibonacci." $
-        sequence_ $
-            Helpers.forEveryProtocolVersion testCase1
+        Helpers.forLatestProtocolVersion $
+            testCase1

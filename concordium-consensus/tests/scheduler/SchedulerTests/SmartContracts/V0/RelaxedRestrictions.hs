@@ -300,10 +300,10 @@ callArgsWord32 = BSS.toShort . runPut . putWord32le
 
 tests :: Spec
 tests =
-    describe "Smart contracts V0: Relax restrictions." $
-        sequence_ $
-            Helpers.forEveryProtocolVersion $ \spv pvString -> do
-                oldParameterLimitTest spv pvString
-                oldLogLimitTest spv pvString
-                newParameterLimitTest spv pvString
-                newLogLimitTest spv pvString
+    describe "Smart contracts V0: Relax restrictions." $ do
+        -- P4 is the last protocol version before P5 relaxed these limits.
+        oldParameterLimitTest Types.SP4 "P4"
+        oldLogLimitTest Types.SP4 "P4"
+        -- P10 is the last protocol that lets these relaxed-limit tests create V0 fixtures.
+        newParameterLimitTest Types.SP10 "P10"
+        newLogLimitTest Types.SP10 "P10"

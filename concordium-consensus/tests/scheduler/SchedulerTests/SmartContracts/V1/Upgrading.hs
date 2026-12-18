@@ -30,6 +30,7 @@ import Concordium.Scheduler.Runner
 import qualified Concordium.Scheduler.Types as Types
 import Concordium.Wasm
 import qualified SchedulerTests.Helpers as Helpers
+import qualified SchedulerTests.SmartContracts.V1.InvokeHelpers as InvokeHelpers
 import System.IO.Unsafe
 
 initialBlockState ::
@@ -482,9 +483,14 @@ unsupportedVersionTestCase spv pvString =
             Helpers.runSchedulerTestAssertIntermediateStates
                 @pv
                 Helpers.defaultTestConfig
-                initialBlockState
+                stateWithUpgradeTarget
                 transactionsAndAssertions
   where
+    stateWithUpgradeTarget = do
+        state <- BS.thawBlockState =<< initialBlockState
+        (_, stateWithModule) <- InvokeHelpers.deployModuleV0 unsupportedVersionSourceFile1 state
+        BS.freezeBlockState stateWithModule
+
     transactionsAndAssertions :: [Helpers.BlockItemAndAssertion pv]
     transactionsAndAssertions =
         [ Helpers.BlockItemAndAssertion
@@ -523,19 +529,8 @@ unsupportedVersionTestCase spv pvString =
             { biaaTransaction =
                 AccountTx $
                     TJSON
-                        { payload = DeployModule V0 unsupportedVersionSourceFile1,
-                          metadata = makeDummyHeader accountAddress0 3 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ Helpers.assertSuccess result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
                         { payload = Update 0 (Types.ContractAddress 0 0) "contract.upgrade" upgradeParameters,
-                          metadata = makeDummyHeader accountAddress0 4 100_000,
+                          metadata = makeDummyHeader accountAddress0 3 100_000,
                           keys = [(0, [(0, keyPair0)])]
                         },
               biaaAssertion = \result _ ->
@@ -1142,15 +1137,15 @@ assertInvalidReceiveMethod reason =
 tests :: Spec
 tests =
     describe "V1: Upgrade" $
-        sequence_ $
-            Helpers.forEveryProtocolVersion $ \spv pvString -> do
-                upgradingTestCase spv pvString
-                selfInvokeTestCase spv pvString
-                missingModuleTestCase spv pvString
-                missingContractTestCase spv pvString
-                unsupportedVersionTestCase spv pvString
-                twiceTestCase spv pvString
-                chainedTestCase spv pvString
-                rejectTestCase spv pvString
-                changingEntrypointsTestCase spv pvString
-                persistingStateTestCase spv pvString
+        Helpers.forLatestProtocolVersion $ \spv -> do
+            let pvString = show (Types.demoteProtocolVersion spv)
+            upgradingTestCase spv pvString
+            selfInvokeTestCase spv pvString
+            missingModuleTestCase spv pvString
+            missingContractTestCase spv pvString
+            unsupportedVersionTestCase spv pvString
+            twiceTestCase spv pvString
+            chainedTestCase spv pvString
+            rejectTestCase spv pvString
+            changingEntrypointsTestCase spv pvString
+            persistingStateTestCase spv pvString

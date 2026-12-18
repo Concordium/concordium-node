@@ -34,6 +34,7 @@ import qualified SchedulerTests.TrySendTest (tests)
 import qualified SchedulerTests.UpdateAccountKeys (tests)
 import qualified SchedulerTests.UpdateCredentials (tests)
 
+import qualified SchedulerTests.SmartContracts.V0.Deprecation (tests)
 import qualified SchedulerTests.SmartContracts.V0.RelaxedRestrictions (tests)
 import qualified SchedulerTests.SmartContracts.V0.SmartContractTests (tests)
 
@@ -95,6 +96,7 @@ main = hspec $ do
     SchedulerTests.SponsoredTransactions.tests
     SchedulerTests.SmartContracts.V0.SmartContractTests.tests
     SchedulerTests.SmartContracts.V0.RelaxedRestrictions.tests
+    SchedulerTests.SmartContracts.V0.Deprecation.tests
     SchedulerTests.SmartContracts.V1.Counter.tests
     SchedulerTests.SmartContracts.V1.Transfer.tests
     SchedulerTests.SmartContracts.V1.CrossMessaging.tests

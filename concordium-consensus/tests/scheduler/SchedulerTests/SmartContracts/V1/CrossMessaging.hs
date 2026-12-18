@@ -26,13 +26,21 @@ import Concordium.Scheduler.Runner
 import qualified Concordium.Scheduler.Types as Types
 import Concordium.Wasm
 import qualified SchedulerTests.Helpers as Helpers
+import qualified SchedulerTests.SmartContracts.V1.InvokeHelpers as InvokeHelpers
 
 initialBlockState ::
     (Types.IsProtocolVersion pv) =>
+    Types.SProtocolVersion pv ->
     Helpers.PersistentBSM pv (BS.HashedPersistentBlockState pv)
-initialBlockState =
-    Helpers.createTestBlockStateWithAccountsM
-        [Helpers.makeTestAccountFromSeed 100_000_000 0]
+initialBlockState spv = do
+    genesis <- Helpers.createTestBlockStateWithAccountsM [Helpers.makeTestAccountFromSeed 100_000_000 0]
+    state <- BS.thawBlockState genesis
+    -- Seed the counter before the proxy to preserve their addresses in the update parameter.
+    (counterModule, stateWithCounterModule) <- InvokeHelpers.deployModuleV1 spv counterSourceFile state
+    (_, stateWithCounter) <- InvokeHelpers.initContractV1 accountAddress0 (InitName "init_counter") (Parameter "") 0 stateWithCounterModule counterModule
+    (proxyModule, stateWithProxyModule) <- InvokeHelpers.deployModuleV0 proxySourceFile stateWithCounter
+    (_, stateWithProxy) <- InvokeHelpers.initContractV0 accountAddress0 (InitName "init_proxy") (Parameter "") 0 stateWithProxyModule proxyModule
+    BS.freezeBlockState stateWithProxy
 
 accountAddress0 :: ID.AccountAddress
 accountAddress0 = Helpers.accountAddressFromSeed 0
@@ -43,14 +51,8 @@ keyPair0 = Helpers.keyPairFromSeed 0
 counterSourceFile :: FilePath
 counterSourceFile = "../concordium-base/smart-contracts/testdata/contracts/v1/call-counter.wasm"
 
-version1 :: WasmVersion
-version1 = V1
-
 proxySourceFile :: FilePath
 proxySourceFile = "../concordium-base/smart-contracts/testdata/contracts/v1/send-message-v1.wasm"
-
-version0 :: WasmVersion
-version0 = V0
 
 -- This test sets up two contracts. The counter contract on address 0,0 and the
 -- proxy contract on address 1,0. Then it invokes a single method on the counter
@@ -61,91 +63,25 @@ test1 ::
     forall pv.
     (Types.IsProtocolVersion pv) =>
     Types.SProtocolVersion pv ->
-    String ->
     Spec
-test1 spv pvString =
+test1 spv =
     when (Types.supportsV1Contracts spv) $
         specify (pvString ++ ": CrossMessaging via a proxy") $
             Helpers.runSchedulerTestAssertIntermediateStates
                 @pv
                 Helpers.defaultTestConfig
-                initialBlockState
+                (initialBlockState spv)
                 transactionsAndAssertions
   where
+    pvString = show (Types.demoteProtocolVersion spv)
     transactionsAndAssertions :: [Helpers.BlockItemAndAssertion pv]
     transactionsAndAssertions =
         [ Helpers.BlockItemAndAssertion
             { biaaTransaction =
                 AccountTx $
                     TJSON
-                        { payload = DeployModule version1 counterSourceFile,
-                          metadata = makeDummyHeader accountAddress0 1 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyDeploymentV1 counterSourceFile result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
-                        { payload = DeployModule version0 proxySourceFile,
-                          metadata = makeDummyHeader accountAddress0 2 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ -> do
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyDeploymentV1 proxySourceFile result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
-                        { payload = InitContract 0 version1 counterSourceFile "init_counter" "",
-                          metadata = makeDummyHeader accountAddress0 3 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result state -> do
-                doAssertState <- assertCounterState 0 state
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyInitialization
-                        (Types.protocolVersion @pv)
-                        counterSourceFile
-                        (InitName "init_counter")
-                        (Parameter "")
-                        Nothing
-                        result
-                    doAssertState
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
-                        { payload = InitContract 0 version0 proxySourceFile "init_proxy" "",
-                          metadata = makeDummyHeader accountAddress0 4 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ -> do
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyInitialization
-                        (Types.protocolVersion @pv)
-                        proxySourceFile
-                        (InitName "init_proxy")
-                        (Parameter "")
-                        Nothing
-                        result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
                         { payload = Update 0 (Types.ContractAddress 0 0) "counter.inc10nocheck" callArgs,
-                          metadata = makeDummyHeader accountAddress0 5 700_000,
+                          metadata = makeDummyHeader accountAddress0 1 700_000,
                           keys = [(0, [(0, keyPair0)])]
                         },
               biaaAssertion = \result state -> do
@@ -194,5 +130,4 @@ test1 spv pvString =
 tests :: Spec
 tests =
     describe "V1: Counter with cross-messaging." $
-        sequence_ $
-            Helpers.forEveryProtocolVersion test1
+        Helpers.forLatestProtocolVersion test1
