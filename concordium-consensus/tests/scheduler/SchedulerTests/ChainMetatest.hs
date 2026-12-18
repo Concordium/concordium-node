@@ -93,5 +93,5 @@ testChainMeta _ pvString =
 tests :: Spec
 tests =
     describe "Chain metadata in transactions:" $
-        sequence_ $
-            Helpers.forEveryProtocolVersion testChainMeta
+        -- This test deploys and initializes a V0 contract, which P11 and later reject.
+        testChainMeta Types.SP10 "P10"

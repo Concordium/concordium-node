@@ -775,11 +775,9 @@ handleDeployModule ::
 handleDeployModule wtc mod =
     withDeposit wtc c k
   where
-    currentProtocolVersion = demoteProtocolVersion (protocolVersion @(MPV m))
-
     c = do
         case mod of
-            Wasm.WasmModuleV0 moduleV0 -> do
+            Wasm.WasmModuleV0 moduleV0 | supportsV0ContractCreation (protocolVersion @(MPV m)) -> do
                 tickEnergy (Cost.deployModuleCost (Wasm.moduleSourceLength (Wasm.wmvSource moduleV0)))
                 case WasmV0.processModule (protocolVersion @(MPV m)) moduleV0 of
                     Nothing -> rejectTransaction ModuleNotWF
@@ -788,7 +786,7 @@ handleDeployModule wtc mod =
                         exists <- isJust <$> getModuleInterfaces mhash
                         when exists $ rejectTransaction (ModuleHashAlreadyExists mhash)
                         return (Left (iface, moduleV0), mhash)
-            Wasm.WasmModuleV1 moduleV1 | currentProtocolVersion >= P4 -> do
+            Wasm.WasmModuleV1 moduleV1 | supportsV1Contracts (protocolVersion @(MPV m)) -> do
                 tickEnergy (Cost.deployModuleCost (Wasm.moduleSourceLength (Wasm.wmvSource moduleV1)))
                 case WasmV1.processModule (protocolVersion @(MPV m)) moduleV1 of
                     Nothing -> rejectTransaction ModuleNotWF
@@ -893,6 +891,8 @@ handleInitContract wtc initAmount modref initName param =
             GSWasm.ModuleInterfaceV0 iface -> do
                 let iSize = GSWasm.miModuleSize iface
                 tickEnergy $ Cost.lookupModule (protocolVersion @(MPV m)) iSize
+                unless (supportsV0ContractCreation (protocolVersion @(MPV m))) $
+                    rejectTransaction (InvalidInitMethod modref initName)
 
                 -- Then get the particular contract interface (in particular the type of the init method).
                 unless (Set.member initName (GSWasm.miExposedInit iface)) $ rejectTransaction $ InvalidInitMethod modref initName

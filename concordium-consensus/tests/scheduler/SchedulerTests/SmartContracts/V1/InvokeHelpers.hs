@@ -25,7 +25,6 @@ import qualified Concordium.Scheduler.WasmIntegration.V1 as WasmV1
 import Concordium.Wasm
 
 import qualified SchedulerTests.Helpers as Helpers
-import SchedulerTests.TestUtils
 
 type PersistentModuleInterfaceV v = GSWasm.ModuleInterfaceA (PersistentInstrumentedModuleV v)
 
@@ -53,15 +52,17 @@ deployModuleV1 spv sourceFile bs = do
 -- | Deploy a V0 module in the given state. The source file should be a raw Wasm file.
 --  If the module is invalid this will raise an exception.
 deployModuleV0 ::
+    forall pv.
+    (Types.IsProtocolVersion pv) =>
     -- | Source file.
     FilePath ->
     -- | State to add the module to.
-    BS.PersistentBlockState PV4 ->
-    Helpers.PersistentBSM PV4 ((PersistentModuleInterfaceV V0, WasmModuleV V0), BS.PersistentBlockState PV4)
+    BS.PersistentBlockState pv ->
+    Helpers.PersistentBSM pv ((PersistentModuleInterfaceV V0, WasmModuleV V0), BS.PersistentBlockState pv)
 deployModuleV0 sourceFile bs = do
     ws <- liftIO $ BS.readFile sourceFile
     let wm = WasmModuleV (ModuleSource ws)
-    case WasmV0.processModule Types.SP4 wm of
+    case WasmV0.processModule (Types.protocolVersion :: Types.SProtocolVersion pv) wm of
         Nothing -> liftIO $ assertFailure "Invalid module."
         Just miv -> do
             (_, modState) <- BS.bsoPutNewModule bs (miv, wm)
@@ -118,6 +119,8 @@ initContractV1 senderAddress initName initParam initAmount bs (miv, _) = do
 -- | Initialize a contract from the supplied module in the given state, and return its address.
 --  The state is assumed to contain the module.
 initContractV0 ::
+    forall pv.
+    (Types.IsProtocolVersion pv) =>
     -- | Sender address
     Types.AccountAddress ->
     -- | Contract to initialize.
@@ -126,9 +129,9 @@ initContractV0 ::
     Parameter ->
     -- | Initial balance.
     Types.Amount ->
-    BS.PersistentBlockState PV4 ->
+    BS.PersistentBlockState pv ->
     (PersistentModuleInterfaceV GSWasm.V0, WasmModuleV GSWasm.V0) ->
-    Helpers.PersistentBSM PV4 (Types.ContractAddress, BS.PersistentBlockState PV4)
+    Helpers.PersistentBSM pv (Types.ContractAddress, BS.PersistentBlockState pv)
 initContractV0 senderAddress initName initParam initAmount bs (miv, _) = do
     let cm = Types.ChainMetadata 0
     let initContext =
@@ -137,8 +140,9 @@ initContractV0 senderAddress initName initParam initAmount bs (miv, _) = do
                   icSenderPolicies = []
                 }
     let initInterpreterEnergy = 1_000_000_000
+    let spv = Types.protocolVersion :: Types.SProtocolVersion pv
     artifact <- BS.getModuleArtifact (GSWasm.miModule miv)
-    case WasmV0.applyInitFun artifact cm initContext initName initParam False False initAmount initInterpreterEnergy of
+    case WasmV0.applyInitFun artifact cm initContext initName initParam (limitLogsAndReturnValues spv) (Types.applyCopyMetering spv) initAmount initInterpreterEnergy of
         Nothing ->
             -- out of energy
             liftIO $ assertFailure "Initialization ran out of energy."
