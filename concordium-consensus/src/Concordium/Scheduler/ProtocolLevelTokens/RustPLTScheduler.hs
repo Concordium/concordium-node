@@ -43,6 +43,7 @@ import qualified Concordium.Types.Updates as Types
 import qualified Concordium.Utils.Serialization as CS
 import qualified Data.FixedByteString as FixedByteString
 
+import Concordium.Crypto.FFIHelpers (rs_free_array_len)
 import qualified Concordium.GlobalState.BlockState as BS
 import qualified Concordium.GlobalState.ContractStateFFIHelpers as FFI
 import qualified Concordium.GlobalState.Persistent.BlobStore as BlobStore
@@ -51,7 +52,6 @@ import qualified Concordium.GlobalState.Persistent.BlockState.ProtocolLevelToken
 import qualified Concordium.GlobalState.Types as BS
 import qualified Concordium.Scheduler.Environment as EI
 import Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.BlockStateCallbacks
-import qualified Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.Memory as Memory
 import qualified Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.Status as Status
 
 -- | Execute a transaction payload in the 'SchedulerMonad' modifying the block state accordingly. The transaction
@@ -265,7 +265,7 @@ executeTransactionWithTimestamp blockTimestamp blockHeight depositContext tokenU
                                 BS.unsafePackCStringFinalizer
                                     returnDataPtr
                                     (fromIntegral returnDataLen)
-                                    (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                    (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                             oucome <- case Status.parseStatusCode statusCode of
                                 Just Status.FSCSuccess -> do
                                     updatedBlockState <- FFI.peek resultingBlockStateOutPtr >>= PLTBlockState.wrapFFIPtr
@@ -500,7 +500,7 @@ executeChainUpdate updateHeader createPLT =
                                 BS.unsafePackCStringFinalizer
                                     returnDataPtr
                                     (fromIntegral returnDataLen)
-                                    (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                    (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                             case Status.parseStatusCode statusCode of
                                 Just Status.FSCSuccess -> do
                                     updatedBlockState <- FFI.peek resultingBlockStateOutPtr >>= PLTBlockState.wrapFFIPtr
@@ -628,7 +628,7 @@ cancelExpiredLocks timestamp remainingEnergy blockState = do
                     BS.unsafePackCStringFinalizer
                         ptr
                         (fromIntegral len)
-                        (Memory.rs_free_array_len_2 ptr (fromIntegral len))
+                        (rs_free_array_len ptr (fromIntegral len))
                 case Status.parseStatusCode status of
                     Just Status.FSCSuccess -> do
                         updated <- FFI.peek stateOut >>= PLTBlockState.wrapFFIPtr

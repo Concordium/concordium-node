@@ -36,13 +36,13 @@ import qualified Concordium.Types.Queries.Locks as LockQueries
 import qualified Concordium.Types.Queries.Tokens as QueriesTypes
 import qualified Concordium.Utils.Serialization as CS
 
+import Concordium.Crypto.FFIHelpers (rs_free_array_len)
 import qualified Concordium.GlobalState.BlockState as BS
 import qualified Concordium.GlobalState.ContractStateFFIHelpers as FFI
 import qualified Concordium.GlobalState.Persistent.BlobStore as BlobStore
 import qualified Concordium.GlobalState.Persistent.BlockState.ProtocolLevelTokens.RustPLTBlockState as PLTBlockState
 import qualified Concordium.GlobalState.Types as BS
 import Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.BlockStateCallbacks
-import qualified Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.Memory as Memory
 import qualified Concordium.Scheduler.ProtocolLevelTokens.RustPLTScheduler.Status as Status
 import qualified Data.FixedByteString as FBS
 import qualified Data.Text.Encoding as Text
@@ -106,7 +106,7 @@ queryPLTList bs = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess -> do
                                 let getTokenIdList = S.isolate (BS.length returnData) $ CS.getListOf S.get
@@ -221,7 +221,7 @@ queryTokenInfoInBlobStoreMonad
                         BS.unsafePackCStringFinalizer
                             returnDataPtr
                             (fromIntegral returnDataLen)
-                            (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                            (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                     case Status.parseStatusCode statusCode of
                         Just Status.FSCSuccess -> do
                             let getTokenInfo = S.isolate (BS.length returnData) S.get
@@ -341,7 +341,7 @@ queryTokenAuthorizations bs tokenId = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess -> do
                                 let getTokenAuthorizations = S.isolate (BS.length returnData) S.get
@@ -459,7 +459,7 @@ queryTokenAccountInfos bs accountIndex = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess -> do
                                 let getTokenAccountInfos = S.isolate (BS.length returnData) $ CS.getListOf S.get
@@ -584,7 +584,7 @@ queryLockList bs = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess -> do
                                 let getLockIdList = S.isolate (BS.length returnData) $ CS.getListOf S.get
@@ -673,7 +673,7 @@ queryLocksByAccount bs accountIndex = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess -> do
                                 let getLockIdList = S.isolate (BS.length returnData) $ CS.getListOf ((,) <$> S.get <*> S.get)
@@ -776,7 +776,7 @@ queryLockInfo bs lockId = do
                             BS.unsafePackCStringFinalizer
                                 returnDataPtr
                                 (fromIntegral returnDataLen)
-                                (Memory.rs_free_array_len_2 returnDataPtr (fromIntegral returnDataLen))
+                                (rs_free_array_len returnDataPtr (fromIntegral returnDataLen))
                         case Status.parseStatusCode statusCode of
                             Just Status.FSCSuccess ->
                                 return $ Just $ LockQueries.LockInfo returnData

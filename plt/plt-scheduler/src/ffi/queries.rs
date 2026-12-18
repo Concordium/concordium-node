@@ -46,7 +46,7 @@ pub type FfiQueryEntityContext =
 /// - `return_data_out` Location for writing pointer to array containing return data, which is serialized tokens ids.
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is a list of token ids.
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
@@ -146,7 +146,7 @@ extern "C" fn ffi_query_plt_list(
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is the token info.
 ///   If the return value is [`status::FfiStatusCode::Failed`], the data is empty (zero bytes).
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
@@ -255,7 +255,7 @@ extern "C" fn ffi_query_token_info(
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is the token info.
 ///   If the return value is [`status::FfiStatusCode::Failed`], the data is empty (zero bytes).
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
@@ -373,7 +373,7 @@ extern "C" fn ffi_query_token_authorizations(
 /// - `return_data_out` Location for writing pointer to array containing return data, which is the serialized token account infos.
 ///   If the return value is [`status::FfiStatusCode::Success`], the data is the serialized list of token account infos.
 ///   The pointer written is to a uniquely owned array.
-///   The caller must free the written array using `free_array_len_2` when it is no longer used.
+///   The caller must free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written to `return_data_out`.
 ///
 /// # Safety
@@ -481,7 +481,7 @@ extern "C" fn ffi_query_token_account_infos(
 /// - `block_state` Shared pointer to a block state to use for queries.
 /// - `return_data_out` Location for writing pointer to array containing return data, which is the
 ///   serialized list of lock ids. The pointer written is to a uniquely owned array. The caller must
-///   free the written array using `free_array_len_2` when it is no longer used.
+///   free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written
 ///   to `return_data_out`.
 ///
@@ -584,7 +584,7 @@ extern "C" fn ffi_query_lock_list(
 ///   each 24-byte ID and u32 big-endian CBOR byte length followed by configuration bytes).
 ///   On `Panic`, the bytes contain the error message instead.
 ///   The pointer written is to a uniquely owned array. The caller must
-///   free the written array using `free_array_len_2` when it is no longer used.
+///   free the written array using `free_array_len` when it is no longer used.
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written
 ///   to `return_data_out`.
 ///
@@ -698,7 +698,7 @@ extern "C" fn ffi_query_locks_by_account(
 ///   `account_index`, `sequence_number`, `creation_order`).
 /// - `return_data_out` Location for writing pointer to array containing return data, which is the
 ///   raw CBOR-encoded `lock-info` payload. The pointer written is to a uniquely owned array; the
-///   caller must free the written array using `free_array_len_2` when it is no longer used.
+///   caller must free the written array using `free_array_len` when it is no longer used.
 ///   If the return value is [`status::FfiStatusCode::Failed`], the data is empty (zero bytes).
 /// - `return_data_len_out` Location for writing the length of the array whose pointer was written
 ///   to `return_data_out`.
