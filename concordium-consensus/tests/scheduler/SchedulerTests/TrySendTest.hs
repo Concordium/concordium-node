@@ -20,18 +20,23 @@ import Concordium.Scheduler.Runner
 import qualified Concordium.Scheduler.Types as Types
 
 import qualified Concordium.Crypto.SignatureScheme as SigScheme
+import qualified Concordium.GlobalState.BlockState as BS
 import qualified Concordium.GlobalState.Persistent.BlockState as BS
 import Concordium.Wasm
 import qualified SchedulerTests.Helpers as Helpers
+import qualified SchedulerTests.SmartContracts.V1.InvokeHelpers as InvokeHelpers
 
 import Concordium.Scheduler.DummyData
 
 initialBlockState ::
     (Types.IsProtocolVersion pv) =>
     Helpers.PersistentBSM pv (BS.HashedPersistentBlockState pv)
-initialBlockState =
-    Helpers.createTestBlockStateWithAccountsM
-        [Helpers.makeTestAccountFromSeed 100_000_000 0]
+initialBlockState = do
+    genesis <- Helpers.createTestBlockStateWithAccountsM [Helpers.makeTestAccountFromSeed 100_000_000 0]
+    state <- BS.thawBlockState genesis
+    (legacyModule, stateWithModule) <- InvokeHelpers.deployModuleV0 contractSourceFile state
+    (_, stateWithInstance) <- InvokeHelpers.initContractV0 accountAddress0 (InitName "init_try") (Parameter "") 0 stateWithModule legacyModule
+    BS.freezeBlockState stateWithInstance
 
 accountAddress0 :: Types.AccountAddress
 accountAddress0 = Helpers.accountAddressFromSeed 0
@@ -49,9 +54,8 @@ errorHandlingTest ::
     forall pv.
     (Types.IsProtocolVersion pv) =>
     Types.SProtocolVersion pv ->
-    String ->
     Spec
-errorHandlingTest _ pvString =
+errorHandlingTest spv =
     specify
         (pvString ++ ": Error handling in contracts.")
         $ Helpers.runSchedulerTestAssertIntermediateStates
@@ -60,48 +64,17 @@ errorHandlingTest _ pvString =
             initialBlockState
             transactionsAndAssertions
   where
+    pvString = show (Types.demoteProtocolVersion spv)
     -- NOTE: Could also check resulting balances on each affected account or contract, but
     -- the block state invariant at least tests that the total amount is preserved.
     transactionsAndAssertions =
-        [ Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
-                        { payload = DeployModule V0 contractSourceFile,
-                          metadata = makeDummyHeader accountAddress0 1 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyDeploymentV0 contractSourceFile result
-            },
-          Helpers.BlockItemAndAssertion
-            { biaaTransaction =
-                AccountTx $
-                    TJSON
-                        { payload = InitContract 0 V0 contractSourceFile "init_try" "",
-                          metadata = makeDummyHeader accountAddress0 2 100_000,
-                          keys = [(0, [(0, keyPair0)])]
-                        },
-              biaaAssertion = \result _ ->
-                return $ do
-                    Helpers.assertSuccess result
-                    Helpers.assertUsedEnergyInitialization
-                        (Types.protocolVersion @pv)
-                        contractSourceFile
-                        (InitName "init_try")
-                        (Parameter "")
-                        Nothing
-                        result
-            },
-          -- valid account, should succeed in transferring
+        [ -- valid account, should succeed in transferring
           Helpers.BlockItemAndAssertion
             { biaaTransaction =
                 AccountTx $
                     TJSON
                         { payload = Update 11 (Types.ContractAddress 0 0) "try.receive" toAddr,
-                          metadata = makeDummyHeader accountAddress0 3 70_000,
+                          metadata = makeDummyHeader accountAddress0 1 70_000,
                           keys = [(0, [(0, keyPair0)])]
                         },
               biaaAssertion = \result _ ->
@@ -130,7 +103,7 @@ errorHandlingTest _ pvString =
                 AccountTx $
                     TJSON
                         { payload = Update 11 (Types.ContractAddress 0 0) "try.receive" (BSS.pack (replicate 32 0)),
-                          metadata = makeDummyHeader accountAddress0 4 70_000,
+                          metadata = makeDummyHeader accountAddress0 2 70_000,
                           keys = [(0, [(0, keyPair0)])]
                         },
               biaaAssertion = \result _ ->
@@ -153,5 +126,5 @@ errorHandlingTest _ pvString =
 tests :: Spec
 tests =
     describe "SimpleTransfer from contract to account." $
-        sequence_ $
-            Helpers.forEveryProtocolVersion errorHandlingTest
+        Helpers.forLatestProtocolVersion $
+            errorHandlingTest

@@ -556,19 +556,20 @@ memoryTestCases spv pvString =
 
 tests :: Spec
 tests =
-    describe "Smart contract V0 host functions" $
-        sequence_ $
-            Helpers.forEveryProtocolVersion $ \spv pvString -> do
-                logEventTestCases spv pvString
-                getParameterSizeTestCases spv pvString
-                getParameterSectionTestCases spv pvString
-                stateSizeTestCases spv pvString
-                loadStateTestCases spv pvString
-                writeStateTestCases spv pvString
-                resizeStateTestCases spv pvString
-                onlyInInitTestCases spv pvString
-                onlyInReceiveTestCases spv pvString
-                simpleTransferTestCases spv pvString
-                sendTestCases spv pvString
-                actionTreeTestCases spv pvString
-                memoryTestCases spv pvString
+    describe "Smart contract V0 host functions" $ do
+        -- The host-function tests create V0 fixtures. P11 and later reject new V0 deployments and instances.
+        let spv = Types.SP10
+            pvString = "P10"
+        logEventTestCases spv pvString
+        getParameterSizeTestCases spv pvString
+        getParameterSectionTestCases spv pvString
+        stateSizeTestCases spv pvString
+        loadStateTestCases spv pvString
+        writeStateTestCases spv pvString
+        resizeStateTestCases spv pvString
+        onlyInInitTestCases spv pvString
+        onlyInReceiveTestCases spv pvString
+        simpleTransferTestCases spv pvString
+        sendTestCases spv pvString
+        actionTreeTestCases spv pvString
+        memoryTestCases spv pvString
